@@ -49,3 +49,48 @@ class ProductionStaticIntegrity(unittest.TestCase):
         self.assertIsNotNone(newest, f"No version number in CHANGELOG heading: {heading}")
         self.assertEqual(match.group(1), newest.group(0),
                          "Bump VERSION in sw.js together with the newest CHANGELOG.md heading.")
+
+
+class CameraGameVendorFiles(unittest.TestCase):
+    """A6: self-hosted MediaPipe files must be exactly the documented ones."""
+
+    VENDOR = ROOT / "assets" / "vendor" / "mediapipe"
+
+    def vendor_table(self):
+        text = (self.VENDOR / "VENDOR.md").read_text(encoding="utf-8")
+        rows = re.findall(r"^\| `([^`]+)` \| (\d+) \| `([0-9a-f]{64})` \|$", text, re.M)
+        self.assertGreaterEqual(len(rows), 4, "VENDOR.md table not found")
+        return rows
+
+    def test_checksums_match_vendor_md(self):
+        import hashlib
+        for rel, size, digest in self.vendor_table():
+            with self.subTest(path=rel):
+                path = self.VENDOR / rel
+                self.assertTrue(path.is_file(), rel)
+                self.assertEqual(path.stat().st_size, int(size), rel)
+                self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), digest, rel)
+
+    def test_app_download_list_matches_vendor_files(self):
+        app = (ROOT / "app.js").read_text(encoding="utf-8")
+        files = re.findall(r"\{ path: `\$\{MOTION_VENDOR\}/([^`]+)`, bytes: (\d+) \}", app)
+        self.assertEqual(len(files), 4, "MOTION_ASSETS.files in app.js")
+        sizes = {rel: int(size) for rel, size, _ in self.vendor_table()}
+        for rel, size in files:
+            with self.subTest(path=rel):
+                self.assertIn(rel, sizes)
+                self.assertEqual(int(size), sizes[rel])
+
+    def test_cache_name_matches_service_worker(self):
+        app = (ROOT / "app.js").read_text(encoding="utf-8")
+        service_worker = (ROOT / "sw.js").read_text(encoding="utf-8")
+        app_name = re.search(r'cacheName: "(votw-motion-[^"]+)"', app)
+        sw_name = re.search(r'const MOTION_CACHE = "(votw-motion-[^"]+)";', service_worker)
+        self.assertIsNotNone(app_name)
+        self.assertIsNotNone(sw_name)
+        self.assertEqual(app_name.group(1), sw_name.group(1))
+
+    def test_csp_allows_webassembly_and_camera(self):
+        php = (ROOT / "index.php").read_text(encoding="utf-8")
+        self.assertIn("'wasm-unsafe-eval'", php)
+        self.assertIn("Permissions-Policy: camera=(self)", php)

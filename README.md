@@ -14,6 +14,7 @@
 - Family-created content packs using familiar images and optional voice data.
 - Read-aloud in Vietnamese with the device's Vietnamese voice (chosen in Settings → Giọng đọc). Without one, the app stays silent instead of reading Vietnamese with a foreign voice, and Settings explains how to install one.
 - Adult-facing progress, content, and settings areas behind an adult lock (press and hold for 2 seconds), which can be turned off in Settings.
+- Optional camera movement games ("Chạm bong bóng", "Giơ tay chọn") with on-device hand tracking. Off by default; an adult turns them on in Settings. Every camera game can also be played by touch.
 - Switch-scanning and reduced-complexity options for additional accessibility support.
 - Installable PWA that works offline and offers a reload when a new version is available.
 
@@ -42,7 +43,7 @@ php -S 127.0.0.1:8080
 cloudflared tunnel --url http://localhost:8080   # in a second terminal
 ```
 
-Open the printed `https://….trycloudflare.com/index.php` address on the phone. Anyone with the link can open it while the tunnel runs; stop it with Ctrl+C. Plain HTTP over the local network also works for layout checks, but without the service worker.
+Open the printed `https://….trycloudflare.com/index.php` address on the phone. The camera games also need HTTPS (or `localhost`). To check hand tracking, open the app with `?motion-debug=1`: it shows the detected hand points and frame rate, and a "Ghi tọa độ" button that downloads hand coordinates only (no images) for tuning. Anyone with the link can open it while the tunnel runs; stop it with Ctrl+C. Plain HTTP over the local network also works for layout checks, but without the service worker.
 
 ## Tests
 
@@ -59,7 +60,7 @@ npx playwright install chromium            # first time only
 npm test                                   # browser tests (Playwright, Chromium)
 ```
 
-`npm test` starts its own test server. Service-worker tests are tagged `@sw` and run one at a time. To replay a failed test step by step: `npx playwright show-trace test-results/<folder>/trace.zip`.
+`npm test` starts its own test server. Service-worker tests are tagged `@sw` and run one at a time. Camera-game tests replace the camera and MediaPipe with fakes (`tests/support/motion.js`); `tests/a6-mediapipe.spec.js` runs the real hand tracker on Chromium's fake camera. To replay a failed test step by step: `npx playwright show-trace test-results/<folder>/trace.zip`.
 
 ## Project layout
 
@@ -73,10 +74,13 @@ npm test                                   # browser tests (Playwright, Chromium
 ├── dialog-system.css         # Dialog and modal styling
 ├── ui-polish.css             # UI refinement layer
 ├── qa-polish.css             # Final QA fixes
+├── motion.css                # Camera game styles
+├── motion/                   # Camera games: camera, hand tracker, frame loop (loaded on demand)
 ├── sw.js                     # Service worker
 ├── manifest.webmanifest      # PWA manifest
 ├── manifest.php              # PHP manifest endpoint
 ├── assets/icon.svg           # Application icon
+├── assets/vendor/mediapipe/  # Self-hosted MediaPipe hand tracking (~23 MB, see VENDOR.md)
 ├── tests/                    # Python static/HTTP checks and Playwright browser tests
 │   └── support/              # Test server and shared test helpers
 ├── implement_docs/           # Approved implementation plans
@@ -90,7 +94,9 @@ npm test                                   # browser tests (Playwright, Chromium
 
 The application can be served from a standard PHP 8.1+ web host. Place the runtime files in the site's document root and open `index.php`. No build step is required.
 
-Only the runtime files are needed on the server: `index.php`, `index.html`, `manifest.php`, `manifest.webmanifest`, `app.js`, `sw.js`, the five stylesheets and `assets/`. Development files (`tests/`, `implement_docs/`, `node_modules/`, `package*.json`, `playwright.config.js`) can be left out.
+Only the runtime files are needed on the server: `index.php`, `index.html`, `manifest.php`, `manifest.webmanifest`, `app.js`, `sw.js`, the six stylesheets, `motion/` and `assets/` (including `assets/vendor/`, about 23 MB, needed only for the camera games). Development files (`tests/`, `implement_docs/`, `node_modules/`, `package*.json`, `playwright.config.js`) can be left out.
+
+The camera games need the server to send `.wasm` files (as `application/wasm` ideally; other types still work, a little slower) and the `Content-Security-Policy` and `Permissions-Policy` headers set in `index.php`. The MediaPipe files are downloaded to a device only after an adult turns camera games on.
 
 New releases reach users without clearing caches: the service worker loads the page, scripts and styles from the network first and falls back to its cache only when offline (or after 4 seconds on a slow connection). When a new version has been installed in the background, an open page shows "Có bản mới của ứng dụng. [Tải lại]", never during an activity.
 
@@ -99,6 +105,8 @@ For every release, bump `VERSION` in `sw.js` and add a matching `## x.y.z` headi
 ## Data and privacy
 
 Progress, preferences, and user-created content are stored in the browser on the device. The production code does not require an application database.
+
+Camera games: the camera turns on only while a camera game is being played (after an adult enabled the games in Settings) and turns off during pauses, dialogs, breaks and when the app is in the background. A mirrored preview with "Camera đang bật" is always visible while it is on. Images are analysed on the device by the self-hosted MediaPipe hand tracker; they are never stored or sent anywhere.
 
 ## Contributing
 

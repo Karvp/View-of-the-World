@@ -1,0 +1,79 @@
+// Fakes for the A6 camera games. motion/camera.js and motion/hand-tracker.js
+// are replaced (page.route) so tests need no camera and no MediaPipe:
+//   - the fake camera counts how often it is opened and stopped;
+//   - the fake tracker reports window.__hands on every frame.
+// motion/motion-input.js (loop, smoothing, dwell) stays real.
+
+const FAKE_CAMERA = `
+(() => {
+  const M = (window.VotwMotion ||= {});
+  M.openCamera = async () => {
+    const state = window.__camera;
+    if (state.error) throw Object.assign(new Error("fake camera"), { code: state.error });
+    state.opens += 1;
+    state.active += 1;
+    let stopped = false;
+    return {
+      stop() { if (stopped) return; stopped = true; state.stops += 1; state.active -= 1; },
+      isReady: () => !stopped,
+      aspect: () => 4 / 3
+    };
+  };
+})();`;
+
+const FAKE_TRACKER = `
+(() => {
+  const M = (window.VotwMotion ||= {});
+  M.createHandTracker = async () => ({
+    delegate: "test",
+    detect: () => window.__hands || [],
+    close() {}
+  });
+})();`;
+
+async function fakeMotion(page, { cameraError = null } = {}) {
+  await page.addInitScript((error) => {
+    window.__camera = { opens: 0, stops: 0, active: 0, error };
+    window.__hands = [];
+  }, cameraError);
+  await page.route("**/motion/camera.js", (route) => route.fulfill({ contentType: "text/javascript", body: FAKE_CAMERA }));
+  await page.route("**/motion/hand-tracker.js", (route) => route.fulfill({ contentType: "text/javascript", body: FAKE_TRACKER }));
+}
+
+/** One hand with all 21 landmarks at (x, y), mirrored camera coordinates 0..1. */
+async function setHand(page, x, y) {
+  await setHands(page, [[x, y]]);
+}
+
+async function setHands(page, positions) {
+  await page.evaluate((list) => {
+    window.__hands = list.map(([x, y]) => ({ points: Array.from({ length: 21 }, () => ({ x, y })) }));
+  }, positions);
+}
+
+async function clearHands(page) {
+  await page.evaluate(() => { window.__hands = []; });
+}
+
+async function cameraState(page) {
+  return page.evaluate(() => ({ ...window.__camera }));
+}
+
+/** Put the fake hand on the centre of an element inside the camera view. */
+async function aimHandAt(page, locator) {
+  const box = await locator.boundingBox();
+  await page.evaluate(({ cx, cy }) => {
+    const view = document.querySelector(".motion-view").getBoundingClientRect();
+    // Inverse of VotwMotion.mapToBox for a 4:3 video shown with object-fit: cover.
+    const aspect = 4 / 3;
+    let width = view.width;
+    let height = view.height;
+    if (aspect > view.width / view.height) width = view.height * aspect;
+    else height = view.width / aspect;
+    const x = (cx - view.left - (view.width - width) / 2) / width;
+    const y = (cy - view.top - (view.height - height) / 2) / height;
+    window.__hands = [{ points: Array.from({ length: 21 }, () => ({ x, y })) }];
+  }, { cx: box.x + box.width / 2, cy: box.y + box.height / 2 });
+}
+
+module.exports = { fakeMotion, setHand, setHands, clearHands, cameraState, aimHandAt };

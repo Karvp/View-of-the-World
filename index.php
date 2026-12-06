@@ -14,8 +14,13 @@ header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
 header('Referrer-Policy: no-referrer');
 header('Cross-Origin-Resource-Policy: same-origin');
+// Camera games (A6) need the camera; voice recordings in content packs need
+// the microphone. Both only for this site, never for embedded frames.
+header('Permissions-Policy: camera=(self), microphone=(self), geolocation=()');
+// 'wasm-unsafe-eval' lets the self-hosted MediaPipe hand tracker run
+// WebAssembly. It does not allow JavaScript eval().
 header(
-    "Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " .
+    "Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; " .
     "img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; " .
     "worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; " .
     "form-action 'self'; frame-ancestors 'none'"
@@ -37,6 +42,7 @@ header('Cache-Control: no-cache, max-age=0, must-revalidate');
   <link rel="stylesheet" href="ui-polish.css">
   <link rel="stylesheet" href="dialog-system.css">
   <link rel="stylesheet" href="qa-polish.css">
+  <link rel="stylesheet" href="motion.css">
 </head>
 <body>
   <svg class="ui-symbol-sprite" aria-hidden="true" focusable="false">
@@ -139,6 +145,7 @@ header('Cache-Control: no-cache, max-age=0, must-revalidate');
       <circle cx="12" cy="12" r=".8" fill="currentColor" stroke="none"/>
       <circle cx="19.3" cy="12" r=".8" fill="currentColor" stroke="none"/>
     </symbol>
+    <symbol id="ui-bubbles" viewBox="0 0 24 24"><circle cx="8.5" cy="14.5" r="5"/><circle cx="17" cy="8" r="3.5"/><circle cx="17.5" cy="17.5" r="2"/><path d="M6.3 12.6a2.6 2.6 0 0 1 2.2-1.3"/></symbol>
     <symbol id="ui-pattern" viewBox="0 0 24 24">
       <circle cx="4" cy="12" r="2.5" fill="currentColor" stroke="none"/>
       <path d="m9.25 9 3 6h-6Z" fill="currentColor" stroke="none"/>
@@ -274,6 +281,19 @@ header('Cache-Control: no-cache, max-age=0, must-revalidate');
               <button class="activity-card activity-card--pattern advanced-activity" type="button" data-activity="pattern">
                 <span class="activity-art pattern-art"><svg class="ui-icon activity-vector-icon" aria-hidden="true" focusable="false"><use href="#ui-pattern"></use></svg></span>
                 <span class="activity-copy"><strong>Mảnh còn thiếu</strong><span>Tìm hình đi tiếp</span></span>
+                <span class="activity-go" aria-hidden="true">›</span>
+              </button>
+
+              <!-- A6 camera games: shown only when "Trò chơi dùng camera" is on. -->
+              <button class="activity-card activity-card--motion motion-activity" type="button" data-activity="bubbles">
+                <span class="activity-art motion-art"><svg class="ui-icon activity-vector-icon" aria-hidden="true" focusable="false"><use href="#ui-bubbles"></use></svg></span>
+                <span class="activity-copy"><strong>Chạm bong bóng</strong><span>Vẫy tay chạm bong bóng</span></span>
+                <span class="activity-go" aria-hidden="true">›</span>
+              </button>
+
+              <button class="activity-card activity-card--motion motion-activity" type="button" data-activity="reach">
+                <span class="activity-art motion-art"><svg class="ui-icon activity-vector-icon" aria-hidden="true" focusable="false"><use href="#ui-hand"></use></svg></span>
+                <span class="activity-copy"><strong>Giơ tay chọn</strong><span>Đưa tay về phía hình</span></span>
                 <span class="activity-go" aria-hidden="true">›</span>
               </button>
             </div>
@@ -431,6 +451,7 @@ header('Cache-Control: no-cache, max-age=0, must-revalidate');
               <button class="filter-chip" type="button" data-guide-filter="low-choice">Ít lựa chọn</button>
               <button class="filter-chip" type="button" data-guide-filter="cognitive">Nhận thức</button>
               <button class="filter-chip" type="button" data-guide-filter="socio-emotional">Cảm xúc</button>
+              <button class="filter-chip" type="button" data-guide-filter="motor">Vận động</button>
             </div>
             <div class="adult-game-catalog" id="adultGameCatalog"></div>
           </section>
@@ -657,7 +678,7 @@ header('Cache-Control: no-cache, max-age=0, must-revalidate');
               <div class="voice-install-help" id="voiceInstallHelp" hidden>
                 <strong>Cách thêm giọng tiếng Việt (tên mục theo menu tiếng Anh):</strong>
                 <ul>
-                  <li><b>Windows:</b> mở app bằng <b>Microsoft Edge</b>, có sẵn giọng tiếng Việt (cần mạng). Chrome trên Windows thường không thấy giọng thêm ở Settings → Time &amp; language → Speech → Add voices.</li>
+                  <li><b>Windows:</b> Settings → Time &amp; language → Speech → Add voices → Vietnamese. (Microsoft Edge cũng có sẵn giọng tiếng Việt trực tuyến.)</li>
                   <li><b>Android:</b> Settings → System → Languages &amp; input → Text-to-speech output → Speech Services by Google → ⚙ → Install voice data → Vietnamese.</li>
                   <li><b>iPhone / iPad:</b> Settings → Accessibility → Spoken Content → Voices → Vietnamese → tải một giọng.</li>
                   <li><b>Mac:</b> System Settings → Accessibility → Spoken Content → System Voice → Manage Voices… → Vietnamese.</li>
@@ -755,6 +776,19 @@ header('Cache-Control: no-cache, max-age=0, must-revalidate');
                 </select>
               </label>
               <p class="setting-note">Quét chỉ chạy trong màn chơi và bảng giao tiếp. Chuột, cảm ứng và bàn phím vẫn hoạt động bình thường.</p>
+            </fieldset>
+
+            <fieldset class="settings-card settings-card--camera-games">
+              <legend>Trò chơi dùng camera</legend>
+              <label class="toggle-row">
+                <input type="checkbox" id="cameraGamesSetting">
+                <span><strong>Bật trò chơi vận động bằng camera</strong><small>Thêm “Chạm bong bóng” và “Giơ tay chọn”. Camera chỉ bật khi bắt đầu chơi và luôn hiện hình xem trước. Hình ảnh được xử lý ngay trên thiết bị, không lưu và không gửi đi. Tắt sẽ xóa dữ liệu camera đã tải.</small></span>
+              </label>
+              <div class="camera-data-row">
+                <p class="setting-note" id="cameraDataStatus" role="status"></p>
+                <button class="quiet-button" type="button" id="cameraDataRetryBtn" hidden>Tải về</button>
+              </div>
+              <progress class="camera-data-progress" id="cameraDataProgress" max="1" value="0" hidden></progress>
             </fieldset>
 
             <fieldset class="settings-card settings-card--adult-lock">

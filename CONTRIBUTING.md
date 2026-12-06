@@ -23,6 +23,8 @@ All checks also run in GitHub Actions. A bug fix should come with a Playwright t
 
 Also exercise the changed flow in a browser at both desktop and narrow/mobile viewport sizes, in both preschool and general mode. For service-worker changes, test once with a clean site cache and once upgrading from the previous release.
 
+Camera games (`motion/`): keep every game playable by touch, keep the camera off whenever no camera round is being played, and try changes in front of a real webcam (and with `?motion-debug=1`). To update MediaPipe, follow `assets/vendor/mediapipe/VENDOR.md`; never overwrite a vendor file in place.
+
 When preparing a release, bump `VERSION` in `sw.js` and add the matching heading at the top of `CHANGELOG.md`; CI checks that they match.
 
 ## Pull requests

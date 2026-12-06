@@ -1,0 +1,171 @@
+GÓC NHÌN QUANH EM — A6 PHASE 2: CAMERA HAND-TRACKING GAMES
+Approved: 2026-12-06. Scope 2a now (setup + "Chạm bong bóng" + "Giơ tay chọn");
+2b ("Vẽ trên không", air tracing) after webcam feedback. Phase 1 (movement
+cards, freeze dance) and Phase 3 (whole body) are not part of this plan.
+Based on: proposal A6 of the improvement proposals (implement_docs/improvements.txt,
+kept locally and not pushed until approved).
+
+STATUS (2026-12-06)
+  Done, tests green:  Phase 2a implemented. 18 new browser tests
+                      (tests/a6-camera.spec.js, tests/a6-mediapipe.spec.js),
+                      4 new static checks (vendor checksums, sizes, cache
+                      name, headers). Full suite with --repeat-each=3 passes.
+  Developer check, round 1 (2026-12-06, laptop + phone):
+    - "Chạm bong bóng": okay.
+    - Camera light turns off as intended (pause, dialogs, leaving).
+    - "Giơ tay chọn": camera preview too small on both, with gaps around
+      it -> now as wide as the two choices, height clamp(240px, 45vh,
+      480px), video cropped (cover) instead of letterboxed.
+  Still to do (developer):
+    - re-check the larger "Giơ tay chọn" preview on laptop and phone;
+    - report detection feel (lag, ring speed, sensitivity) and frame rate
+      from ?motion-debug=1;
+    - offline check on the phone after the download (section 6, step 5);
+    - commit (adds ~23 MB under assets/vendor/mediapipe/) and push;
+    - when released: CHANGELOG heading "Unreleased (3.3.0 ...)" ->
+      "3.3.0 — <date>".
+  Next: Phase 2b (air tracing), after the webcam feedback.
+
+=====================================================================================
+1. DECISIONS (developer, 2026-12-06)
+=====================================================================================
+  1  Order: Phase 2 first (Phase 1 later). Note: Phase 2 games still need the
+     child to look at the screen; Phase 1a "movement cards" is the cheaper
+     answer to "can't look at the screen for long".
+  2  Scope: 2a now, air tracing (2b) after webcam feedback.
+  3  The MediaPipe files (~23 MB) are committed to git (deploy = upload).
+  4  Download for offline use only after an adult turns camera games on
+     (not in the app shell that every device installs).
+  5  Coordinate recording included now, visible only with ?motion-debug=1.
+  Also approved: corrections to the original proposal — real size is ~23 MB,
+  not 5–10 MB; files not added to APP_SHELL.
+
+=====================================================================================
+2. WHAT WAS BUILT
+=====================================================================================
+  Files
+    motion/camera.js         front camera 640x480 (stop, ready, aspect)
+    motion/hand-tracker.js   MediaPipe Hand Landmarker, GPU with CPU fallback,
+                             2 hands, mirrored coordinates
+    motion/motion-input.js   frame loop (15 fps, drops to 10 when slow),
+                             smoothing, cover-mapping, dwell detector
+    motion.css               stage, bubbles, dwell ring, settings rows
+    assets/vendor/mediapipe/ vision_bundle.js (classic build), wasm loader +
+                             binary, hand model, LICENSE, NOTICE, VENDOR.md
+    app.js                   MOTION_ASSETS, syncMotion(), the two games,
+                             download/remove, debug + recording
+  The motion/*.js files load only when a camera game starts. They are small
+  and in APP_SHELL; the vendor files are not.
+
+  Camera on/off — one function, syncMotion(), decides. On only when:
+    camera games are on, a camera round is being played (after "▶ Chơi"),
+    the play screen is shown, no dialog is open (pause, break reminder,
+    communication board, confirmations: all through syncModalState), and
+    the app is visible. Off between parts, on leaving, on pagehide.
+    While on: mirrored preview + "Camera đang bật" badge.
+  Errors (denied / no camera / unsupported / files missing): a message for
+    the adult, the instruction switches to the touch version, no new camera
+    request until the next part.
+
+  "Chạm bong bóng"
+    3 bubbles on screen (4 at lower support), 5 per part (6), +2 per
+    difficulty step. Pops when the palm centre or a fingertip is within
+    1.15 x the bubble radius. Bubbles rise slowly (pace gentle: ~14 s across)
+    and come back from the bottom; with reduced motion they stay still.
+    They stop moving while a dialog is open. No hints (nothing to get wrong).
+  "Giơ tay chọn"
+    Uses the "Việc tiếp theo" rounds (same data, hints, errorless support).
+    Zones: palm x < 0.42 = left, > 0.58 = right, middle neutral; hands on
+    both sides = nothing. Dwell 1.2 s (pace gentle) / 1.0 s, with a filling
+    ring. After a choice the hand must leave that side before it can choose
+    it again.
+  Settings → "Trò chơi dùng camera"
+    Toggle (off by default) with privacy text. Saving with it on downloads
+    the 4 files into Cache Storage "votw-motion-1.3.0" with a progress bar;
+    "Tải về" / "Thử lại" if missing or failed. Saving with it off deletes
+    them. Presets do not change it; "Khôi phục mặc định" turns it off.
+  Service worker
+    /assets/vendor/ is served cache-first from the motion cache; that cache
+    survives app updates (only deleted by turning the games off, or replaced
+    when the MediaPipe version changes).
+  Headers (index.php, test server)
+    script-src 'self' 'wasm-unsafe-eval'; Permissions-Policy: camera=(self),
+    microphone=(self), geolocation=().
+  Adult areas
+    Catalog: both games, filter "Vận động"; while off: "Đang tắt · bật trong
+    Cài đặt…" and the start button in the info dialog is disabled.
+    Progress: the two games are listed once turned on or played.
+  Debug (?motion-debug=1)
+    All 21 hand points, "N khung/giây · GPU/CPU · N tay", and "Ghi tọa độ":
+    records up to 60 s of hand coordinates (no images) and downloads JSON
+    (schema "votw-hand-landmarks", frames [{ t, hands: [[[x, y] x 21]] }]).
+    Only record children with parent consent.
+
+=====================================================================================
+3. DEVIATIONS FROM THE ORIGINAL PROPOSAL
+=====================================================================================
+  D1  Size ~23 MB (wasm 14.9 MB, model 7.8 MB), not 5–10 MB.
+  D2  Not in APP_SHELL: downloaded on demand into its own cache (decision 4).
+  D3  vision_bundle.js (classic script, global "Vision") instead of
+      vision_bundle.mjs: some hosts send .mjs with a MIME type browsers
+      refuse for scripts. Same package, unchanged file.
+  D4  No module split (C1): the camera code is in motion/ and loads on
+      demand; app.js gained the game and wiring code only.
+  D5  Permissions-Policy also names microphone=(self), so pack voice
+      recording keeps working.
+
+=====================================================================================
+4. TESTS
+=====================================================================================
+  tests/a6-camera.spec.js (fakes from tests/support/motion.js; service
+  workers blocked so page.route can swap motion/camera.js and
+  motion/hand-tracker.js):
+    home cards hidden/shown; camera not opened before "▶ Chơi"; badge;
+    off during pause / communication board / background / after leaving;
+    bubbles popped by hand, finishing the part; no pop away from bubbles;
+    denied camera -> touch play; reach: hold chooses, quick pass and two
+    hands choose nothing, touch works; download fills the cache and turning
+    off removes it; catalog note + disabled start; debug stats and
+    coordinate recording; no record button without the flag.
+  tests/a6-mediapipe.spec.js (Chromium fake camera, real MediaPipe):
+    tracker starts under the CSP with no errors; after the download the game
+    starts offline (@sw). The offline test was checked to fail when the
+    service worker cannot read the motion cache.
+  tests/test_static_integrity.py: vendor checksums/sizes vs VENDOR.md,
+    MOTION_ASSETS sizes, cache name app.js = sw.js, CSP/Permissions-Policy.
+  Not covered by automation: real hands, real rooms, real devices (section 6).
+
+=====================================================================================
+5. KNOWN LIMITS / OPEN QUESTIONS FOR TUNING
+=====================================================================================
+  - Thresholds (bubble hit radius 1.15, zones 0.42/0.58, dwell 1.0–1.2 s,
+    smoothing 0.6) are first guesses; tune from webcam tests and recordings.
+  - Headless Chromium ran the GPU delegate at ~4 fps (software WebGL); real
+    devices should be much faster. The debug line shows the real rate.
+  - MediaPipe logs a warning ("Using NORM_RECT without IMAGE_DIMENSIONS…")
+    in the console; it is a known MediaPipe message and did not affect
+    tracking in tests.
+  - iOS Safari: camera in an installed home-screen app has had restrictions
+    in some iOS versions; check on the iPad (section 6, step 5).
+  - Distance: the camera must see the hands; about 1–2 m from the screen.
+
+=====================================================================================
+6. DEVELOPER CHECK (webcam, then devices)
+=====================================================================================
+  Run: php -S 127.0.0.1:8080 (or npm run serve:test), open
+  http://127.0.0.1:8080/index.php?motion-debug=1 on the laptop.
+  1. Settings → "Trò chơi dùng camera" → on → Lưu. The status should reach
+     "Đã tải dữ liệu camera" (~23 MB). The two games appear on the home screen.
+  2. "Chạm bong bóng": press ▶ Chơi, allow the camera. Check: preview is
+     mirrored, badge visible, hand marker follows the hand without much lag,
+     bubbles pop when touched, not when the hand is far away. Note the
+     frame rate shown.
+  3. "Giơ tay chọn": hold a hand on one side — the ring fills and the choice
+     is made; moving across quickly chooses nothing.
+  4. Pause, communication board, switching tabs, leaving: the camera light
+     on the laptop should go off each time.
+  5. Phone/tablet (Android Chrome, iPad Safari) via the cloudflared tunnel:
+     repeat 1–4; also once with flight mode after the download.
+  Optional: use "Ghi tọa độ" to record a few movements (adult hands, or
+  children only with parent consent) and send the JSON files; they become
+  the regression set for tuning.

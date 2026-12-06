@@ -65,14 +65,13 @@ have no good voice at all.
       and acted on); only the spoken part is missing.
   D6  Install steps use the English menu names (2026-12-06, developer's
       request): devices without a Vietnamese voice usually run in English.
-  D7  Windows finding (developer, 2026-12-06, Windows 11): after Settings →
-      Time & language → Speech → Add voices → Vietnamese, the app still found
-      no Vietnamese voice. Likely cause: Chrome on Windows reads the SAPI voice
-      list, and "Add voices" installs OneCore voices, which SAPI does not
-      always expose. The Windows step now recommends Microsoft Edge (online
-      Vietnamese voices). Still to confirm on the laptop: which browser was
-      used, whether a full browser restart helps, and whether Edge lists
-      Vietnamese voices.
+  D7  Windows finding (developer, 2026-12-06, Windows 11 + Chrome): after
+      Settings → Time & language → Speech → Add voices → Vietnamese, the app
+      found the Vietnamese voice only after every Chrome window was closed and
+      Chrome reopened (the browser reads its voice list once at start;
+      clearing site data does not help). The Windows step names that path,
+      the in-app note says to close the browser fully, and Edge is mentioned
+      as an alternative with online Vietnamese voices.
 
 =====================================================================================
 4. REAL-DEVICE CHECK (developer)

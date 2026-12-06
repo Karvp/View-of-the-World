@@ -4,6 +4,12 @@ const VERSION = "3.3.0";
 const CACHE_NAME = `votw-${VERSION}`;
 // Cache name used by the v3.2 worker, which cannot show the update banner.
 const LEGACY_CACHE_PREFIX = "view-of-the-world-";
+// A6 camera games: the MediaPipe files (~23 MB) live in their own cache,
+// filled only when an adult turns camera games on (app.js MOTION_ASSETS).
+// Kept across app updates; must match MOTION_ASSETS.cacheName in app.js.
+const MOTION_CACHE = "votw-motion-1.3.0";
+const MOTION_CACHE_PREFIX = "votw-motion-";
+const VENDOR_PATH = "/assets/vendor/";
 // On a slow connection, answer from the cache after this long.
 const NETWORK_TIMEOUT_MS = 4000;
 
@@ -14,7 +20,11 @@ const APP_SHELL = [
   "./ui-polish.css",
   "./dialog-system.css",
   "./qa-polish.css",
+  "./motion.css",
   "./app.js",
+  "./motion/camera.js",
+  "./motion/hand-tracker.js",
+  "./motion/motion-input.js",
   "./manifest.php",
   "./assets/icon.svg"
 ];
@@ -38,7 +48,10 @@ self.addEventListener("message", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)));
+    // The camera-game cache survives app updates (the files are versioned).
+    await Promise.all(keys
+      .filter((key) => key !== CACHE_NAME && !key.startsWith(MOTION_CACHE_PREFIX))
+      .map((key) => caches.delete(key)));
     await self.clients.claim();
   })());
 });
@@ -48,6 +61,13 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+
+  // Versioned vendor files never change: cache first. Only the camera-game
+  // cache holds them, so they are stored once an adult turned the games on.
+  if (url.pathname.includes(VENDOR_PATH)) {
+    event.respondWith(vendorCacheFirst(event));
+    return;
+  }
 
   // Page, scripts, styles and manifest come from the network first so a new
   // release is used on the next load and HTML and JS always match.
@@ -89,6 +109,21 @@ async function networkFirst(event) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function vendorCacheFirst(event) {
+  const { request } = event;
+  const cached = await caches.match(request, { cacheName: MOTION_CACHE });
+  if (cached) return cached;
+  const response = await fetch(request);
+  // Fill the camera-game cache only if the adult already started using it.
+  // The page's own download (header X-Motion-Download) stores the file itself.
+  if (response.status === 200 && response.type === "basic"
+      && !request.headers.has("X-Motion-Download") && await caches.has(MOTION_CACHE)) {
+    const copy = response.clone();
+    event.waitUntil(caches.open(MOTION_CACHE).then((cache) => cache.put(request, copy)));
+  }
+  return response;
 }
 
 async function staleWhileRevalidate(event) {

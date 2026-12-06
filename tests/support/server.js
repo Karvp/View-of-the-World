@@ -16,7 +16,7 @@ const ROOT = path.resolve(__dirname, "..", "..");
 const PORT = Number(process.env.PORT || 4173);
 
 const CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+  "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; " +
   "img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; " +
   "worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; " +
   "form-action 'self'; frame-ancestors 'none'";
@@ -30,8 +30,12 @@ const TYPES = {
   ".webmanifest": "application/manifest+json; charset=UTF-8",
   ".png": "image/png",
   ".jpg": "image/jpeg",
-  ".webp": "image/webp"
+  ".webp": "image/webp",
+  ".wasm": "application/wasm",
+  ".task": "application/octet-stream"
 };
+
+const PERMISSIONS_POLICY = "camera=(self), microphone=(self), geolocation=()";
 
 let build = "v1";
 
@@ -55,6 +59,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, {
       "Content-Type": "text/html; charset=UTF-8",
       "Content-Security-Policy": CSP,
+      "Permissions-Policy": PERMISSIONS_POLICY,
       "X-Content-Type-Options": "nosniff",
       "Cache-Control": "no-cache, max-age=0, must-revalidate"
     });

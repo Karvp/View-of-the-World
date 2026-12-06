@@ -1,6 +1,18 @@
 # Changelog
 
-## Unreleased (3.3.0 — Vietnamese voice, in progress)
+## Unreleased (3.3.0 — Vietnamese voice and camera games, in progress)
+
+- A6 (Phase 2a): two camera movement games, off by default. An adult turns them on in Settings → "Trò chơi dùng camera"; this downloads the hand-tracking files (~23 MB) for offline use, and turning the games off deletes them.
+  - "Chạm bong bóng": large, slow bubbles over the mirrored camera image; the child pops them with a hand. No score, no time limit, nothing "missed".
+  - "Giơ tay chọn": the "Việc tiếp theo" rounds, chosen by holding a hand on the left or right for about 1 second (a filling ring shows it). Passing a hand over a side, or hands on both sides, chooses nothing.
+  - Hand tracking runs on the device with Google MediaPipe Hand Landmarker 1.3.0, self-hosted in assets/vendor/mediapipe/ (checksums in VENDOR.md). Images are never stored or sent.
+  - The camera is on only while a camera round is played; it turns off during pauses, dialogs, the communication board, breaks, between parts and when the app is in the background. "Camera đang bật" and the preview are always visible while it is on.
+  - Without camera permission, a camera or the downloaded files, the games are played by touch.
+  - Adults tuning detection can open the app with ?motion-debug=1 (hand points, frame rate, and "Ghi tọa độ", which downloads hand coordinates only).
+  - The adult catalog lists both games with a "Vận động" filter; while camera games are off it says how to turn them on.
+  - Security headers: script-src adds 'wasm-unsafe-eval' (WebAssembly only, not eval); new Permissions-Policy (camera and microphone for this site only).
+  - Tests: tests/a6-camera.spec.js (fake camera and hands), tests/a6-mediapipe.spec.js (real hand tracker, offline start), vendor checksum checks.
+- A2: install steps for Vietnamese voices use the English menu names; Windows names Settings → Time & language → Speech → Add voices, and all steps say to close the browser fully before reopening the app.
 
 - A2 (Layer 1): the app reads aloud only with a Vietnamese voice. It picks one explicitly (exact vi-VN first, then voices that work offline) instead of letting the browser fall back to the system voice, which often read Vietnamese with English pronunciation.
 - A2: new setting "Giọng đọc" lists the Vietnamese voices on the device ("Tự động" by default) with a "Nghe thử" button. A saved voice that is missing on another device is kept, and "Tự động" is used meanwhile.

@@ -9,3 +9,9 @@
 *.mp4 binary
 *.webm binary
 *.zip binary
+
+# Self-hosted third-party files are stored byte-for-byte (checksums in VENDOR.md).
+assets/vendor/mediapipe/** binary
+*.wasm binary
+*.task binary
+assets/vendor/mediapipe/VENDOR.md text
