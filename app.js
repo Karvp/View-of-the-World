@@ -4,7 +4,9 @@
   const STORAGE_KEYS = {
     preferences: "votw.preferences.v2",
     progress: "votw.progress.v2",
-    packs: "votw.content-packs.v1"
+    packs: "votw.content-packs.v1",
+    // Set once the adult has seen the "no Vietnamese voice" notice (A2).
+    voiceNotice: "votw.voice-notice.v1"
   };
 
   // One version number for everything the app stores or exports (progress,
@@ -18,6 +20,9 @@
     reduceMotion: true,
     sound: false,
     narration: true,
+    // A2: chosen Vietnamese voice (SpeechSynthesisVoice.voiceURI).
+    // "" = automatic: the best Vietnamese voice on this device.
+    voiceURI: "",
     textSize: "1.15",
     largeTargets: true,
     labels: false,
@@ -501,6 +506,7 @@
     updateHome();
     showScreen("home", false);
 
+    initSpeech();
     registerServiceWorker();
   }
 
@@ -594,6 +600,7 @@
     els.adultHoldBtn = document.getElementById("adultHoldBtn");
     els.adultHoldProgress = document.getElementById("adultHoldProgress");
     els.adultMenu = document.getElementById("adultMenu");
+    els.voiceSetting = document.getElementById("voiceSetting");
     els.packSourceInput = document.getElementById("packSourceInput");
     els.symbolPackField = document.getElementById("symbolPackField");
     els.photoPackField = document.getElementById("photoPackField");
@@ -973,6 +980,7 @@
     if (note) note.hidden = !locked;
     els.adultHoldBtn.hidden = true;
     els.adultMenu.hidden = false;
+    showVoiceNoticeOnce();
   }
 
   function syncAdultAccessUI() {
@@ -1480,6 +1488,9 @@
       : meta.instruction;
     els.difficultyChip.textContent = type === "checkin" ? "Không chấm điểm" : difficultyLabel(session?.roundDifficulty ?? 0);
     updatePictureRoutine(type === "checkin" ? "play" : "listen");
+    // A recorded pack voice still works without a Vietnamese TTS voice, so the
+    // "Đọc" button stays visible for such packs (see dialog-system.css).
+    document.getElementById("playScreen").toggleAttribute("data-recorded-voice", Boolean(session?.customPack?.voiceData));
     if (session?.customPack?.voiceData) playVoiceData(session.customPack.voiceData);
     else if (preferences.narration) speak(els.gameInstruction.textContent);
     renderMissionProgress();
@@ -2702,6 +2713,7 @@
       reduceMotion: document.getElementById("reduceMotionSetting").checked,
       sound: document.getElementById("soundSetting").checked,
       narration: document.getElementById("narrationSetting").checked,
+      voiceURI: els.voiceSetting?.value || "",
       textSize: document.getElementById("textSizeSetting").value,
       largeTargets: document.getElementById("largeTargetsSetting").checked,
       preschoolMode: document.getElementById("preschoolModeSetting").checked,
@@ -2730,6 +2742,7 @@
     document.getElementById("reduceMotionSetting").checked = preferences.reduceMotion;
     document.getElementById("soundSetting").checked = preferences.sound;
     document.getElementById("narrationSetting").checked = preferences.narration;
+    renderVoiceOptions(preferences.voiceURI);
     document.getElementById("textSizeSetting").value = preferences.textSize;
     document.getElementById("largeTargetsSetting").checked = preferences.largeTargets;
     document.getElementById("preschoolModeSetting").checked = Boolean(preferences.preschoolMode);
@@ -2893,15 +2906,159 @@
     if (document.getElementById("playScreen").classList.contains("is-active")) startBreakCountdown();
   }
 
-  function speak(text, force = false) {
-    if (!force && (!preferences.narration || session?.quiet)) return;
-    if (!("speechSynthesis" in window)) {
-      showToast("Thiết bị này không hỗ trợ đọc văn bản.", "warning");
+  // ---------------------------------------------------------------------
+  // A2 Layer 1: speak only with a Vietnamese voice.
+  // Setting utterance.lang alone lets many browsers fall back to the system
+  // voice (often English), which reads Vietnamese with English pronunciation.
+  // So the app picks a Vietnamese voice explicitly, and stays silent (text and
+  // pictures only) when the device has none.
+  // ---------------------------------------------------------------------
+  const VOICE_WAIT_MS = 2500;
+  const VOICE_SAMPLE_TEXT = "Xin chào. Hôm nay con muốn chơi gì?";
+  const speechState = {
+    supported: "speechSynthesis" in window && "SpeechSynthesisUtterance" in window,
+    // "loading" until the voice list is known, then "ready" or "none".
+    status: "loading",
+    vietnamese: [],
+    pending: null,
+    waitTimer: null
+  };
+
+  function isVietnameseVoice(voice) {
+    return /^vi(?:[-_]|$)/i.test(voice?.lang || "");
+  }
+
+  // Best first: exact vi-VN, then voices that work offline (local), then name.
+  function rankVietnameseVoices(voices) {
+    const score = (voice) => (/^vi[-_]vn$/i.test(voice.lang) ? 2 : 0) + (voice.localService ? 1 : 0);
+    return voices.filter(isVietnameseVoice).sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name));
+  }
+
+  function initSpeech() {
+    els.voiceSetting?.addEventListener("change", syncVoiceStatus);
+    document.getElementById("testVoiceBtn")?.addEventListener("click", testSelectedVoice);
+    if (!speechState.supported) {
+      setSpeechStatus("none");
       return;
     }
+    // Chrome loads the list asynchronously and announces it with
+    // "voiceschanged"; Safari and Firefox usually return it straight away.
+    window.speechSynthesis.addEventListener?.("voiceschanged", refreshVoices);
+    refreshVoices();
+    if (speechState.status === "loading") {
+      speechState.waitTimer = window.setTimeout(() => {
+        speechState.waitTimer = null;
+        if (speechState.status === "loading") refreshVoices({ final: true });
+      }, VOICE_WAIT_MS);
+    }
+  }
+
+  function refreshVoices({ final = false } = {}) {
+    let voices = [];
+    try { voices = window.speechSynthesis.getVoices() || []; } catch { voices = []; }
+    // An empty list may only mean "not loaded yet"; decide after the wait.
+    if (!voices.length && !final) return;
+    speechState.vietnamese = rankVietnameseVoices([...voices]);
+    if (speechState.waitTimer) { window.clearTimeout(speechState.waitTimer); speechState.waitTimer = null; }
+    setSpeechStatus(speechState.vietnamese.length ? "ready" : "none");
+    renderVoiceOptions();
+
+    const pending = speechState.pending;
+    speechState.pending = null;
+    if (pending && speechState.status === "ready") speakNow(pending, chosenVoice());
+  }
+
+  function setSpeechStatus(status) {
+    speechState.status = status;
+    // CSS hides the "Nghe" / "Đọc" buttons when nothing can be spoken.
+    document.documentElement.dataset.tts = status;
+    syncVoiceStatus();
+  }
+
+  function chosenVoice(voiceURI = preferences.voiceURI) {
+    const list = speechState.vietnamese;
+    return list.find((voice) => voiceURI && voice.voiceURI === voiceURI) || list[0] || null;
+  }
+
+  function voiceLabel(voice) {
+    return `${voice.name}${voice.localService ? "" : " (cần mạng)"}`;
+  }
+
+  // Keeps the current selection; a saved voice that is missing on this device
+  // (e.g. a backup from another device) stays selected so saving Settings
+  // does not silently replace it, and "auto" is used meanwhile.
+  function renderVoiceOptions(selected = els.voiceSetting?.value ?? preferences.voiceURI) {
+    const select = els.voiceSetting;
+    if (!select) return;
+    select.replaceChildren(new Option("Tự động", ""));
+    speechState.vietnamese.forEach((voice) => select.add(new Option(voiceLabel(voice), voice.voiceURI)));
+    if (selected && !speechState.vietnamese.some((voice) => voice.voiceURI === selected)) {
+      select.add(new Option("Giọng đã chọn trước (không có trên thiết bị này)", selected));
+    }
+    select.value = selected || "";
+    select.disabled = speechState.status !== "ready";
+    syncVoiceStatus();
+  }
+
+  function syncVoiceStatus() {
+    const status = document.getElementById("voiceStatus");
+    const help = document.getElementById("voiceInstallHelp");
+    const testButton = document.getElementById("testVoiceBtn");
+    if (help) help.hidden = !(speechState.supported && speechState.status === "none");
+    // Nothing to test without a Vietnamese voice: hide rather than grey out.
+    if (testButton) {
+      testButton.hidden = speechState.status === "none";
+      testButton.disabled = speechState.status !== "ready";
+    }
+    if (!status) return;
+    if (!speechState.supported) {
+      status.textContent = "Trình duyệt này không hỗ trợ đọc văn bản. App vẫn dùng được với chữ và hình.";
+    } else if (speechState.status === "loading") {
+      status.textContent = "Đang tìm giọng đọc tiếng Việt trên thiết bị…";
+    } else if (speechState.status === "none") {
+      status.textContent = "Thiết bị này chưa có giọng đọc tiếng Việt, nên app sẽ không đọc to (để tránh giọng nước ngoài đọc sai tiếng Việt). App vẫn dùng được với chữ và hình.";
+    } else {
+      const voice = chosenVoice(els.voiceSetting?.value ?? preferences.voiceURI);
+      status.textContent = voice ? `Đang dùng: ${voiceLabel(voice)}.` : "";
+    }
+  }
+
+  // Once per device: tell the adult why the app is silent and where to fix it.
+  function showVoiceNoticeOnce() {
+    if (speechState.status !== "none") return;
+    try {
+      if (localStorage.getItem(STORAGE_KEYS.voiceNotice)) return;
+      localStorage.setItem(STORAGE_KEYS.voiceNotice, "1");
+    } catch { /* private mode: show it anyway */ }
+    showToast("Thiết bị chưa có giọng đọc tiếng Việt nên app không đọc to. Xem cách cài trong Cài đặt → Giọng đọc.", "warning");
+  }
+
+  function testSelectedVoice() {
+    if (speechState.status !== "ready") {
+      showToast(speechState.status === "loading" ? "Đang tìm giọng đọc, thử lại sau giây lát." : "Thiết bị chưa có giọng đọc tiếng Việt.", "warning");
+      return;
+    }
+    speakNow(VOICE_SAMPLE_TEXT, chosenVoice(els.voiceSetting?.value || ""));
+  }
+
+  function speak(text, force = false) {
+    if (!force && (!preferences.narration || session?.quiet)) return;
+    if (!text || !speechState.supported || speechState.status === "none") return;
+    if (speechState.status === "loading") {
+      // Said as soon as the voice list arrives (or dropped if no Vietnamese
+      // voice turns up); a newer sentence replaces an older waiting one.
+      speechState.pending = text;
+      return;
+    }
+    speakNow(text, chosenVoice());
+  }
+
+  function speakNow(text, voice) {
+    if (!voice) return;
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = "vi-VN";
+    utterance.voice = voice;
+    utterance.lang = voice.lang || "vi-VN";
     utterance.rate = preferences.pace === "gentle" ? 0.86 : 1;
     window.speechSynthesis.speak(utterance);
   }
@@ -3589,6 +3746,7 @@
       reduceMotion: raw.reduceMotion !== false,
       sound: Boolean(raw.sound),
       narration: raw.narration !== false,
+      voiceURI: typeof raw.voiceURI === "string" ? raw.voiceURI.slice(0, 300) : "",
       textSize: ["1", "1.15", "1.3"].includes(String(raw.textSize)) ? String(raw.textSize) : DEFAULT_PREFERENCES.textSize,
       largeTargets: raw.largeTargets !== false,
       labels: Boolean(raw.labels),

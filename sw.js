@@ -1,6 +1,6 @@
 // Bump VERSION with every release. CI checks that it matches the newest
 // version heading in CHANGELOG.md (tests/test_static_integrity.py).
-const VERSION = "3.2.1";
+const VERSION = "3.3.0";
 const CACHE_NAME = `votw-${VERSION}`;
 // Cache name used by the v3.2 worker, which cannot show the update banner.
 const LEGACY_CACHE_PREFIX = "view-of-the-world-";

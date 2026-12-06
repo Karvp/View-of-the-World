@@ -432,3 +432,59 @@ html[data-audience][data-adult-unlocked="true"] .adult-gate-entry span:last-chil
   flex-shrink: 0;
   white-space: nowrap;
 }
+
+/* A2: without a Vietnamese voice the app does not speak, so the buttons
+   that only read text aloud are hidden (text and pictures stay). The "Đọc"
+   button stays for a content pack with its own recorded voice. */
+html[data-tts="none"] #readActivityChoicesBtn,
+html[data-tts="none"] #playScreen:not([data-recorded-voice]) #readInstructionBtn {
+  display: none;
+}
+
+/* Settings → Giọng đọc */
+.voice-test-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0 4px;
+}
+
+.voice-test-row .setting-note {
+  flex: 1;
+  margin: 0;
+}
+
+.voice-test-row .quiet-button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.voice-install-help {
+  margin: 8px 0 4px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--surface-soft-2, rgba(0, 0, 0, 0.04));
+  font-size: 0.87rem;
+  line-height: 1.5;
+}
+
+.voice-install-help ul {
+  margin: 6px 0;
+  padding-left: 18px;
+}
+
+.voice-install-help li + li {
+  margin-top: 4px;
+}
+
+.voice-install-help small {
+  color: var(--muted);
+}
+
+@media (max-width: 560px) {
+  .voice-test-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

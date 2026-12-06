@@ -30,13 +30,39 @@ async function readStorage(page, key) {
  * Replace speech synthesis with a recorder so tests can check what the app
  * tries to say. window.__speech.spoken holds every text passed to speak().
  */
-async function recordSpeech(page) {
-  await page.addInitScript(() => {
-    window.__speech = { spoken: [], cancels: 0 };
+/**
+ * The device's voice list is faked too (headless Chromium has none):
+ *   voices        - list returned by getVoices(); default: an English system
+ *                   voice plus one offline Vietnamese voice.
+ *   loadLater     - getVoices() returns [] until window.__speech.loadVoices()
+ *                   is called (like Chrome, which loads the list asynchronously).
+ * window.__speech.utterances holds { text, voice, lang } for every utterance.
+ */
+const DEFAULT_TEST_VOICES = [
+  { name: "English (US)", lang: "en-US", voiceURI: "test-en", localService: true, default: true },
+  { name: "Tiếng Việt (máy)", lang: "vi-VN", voiceURI: "test-vi", localService: true, default: false }
+];
+
+async function recordSpeech(page, { voices = DEFAULT_TEST_VOICES, loadLater = false } = {}) {
+  await page.addInitScript(({ voices, loadLater }) => {
+    window.__speech = { spoken: [], utterances: [], cancels: 0 };
     if (!("speechSynthesis" in window)) return;
-    window.speechSynthesis.speak = (utterance) => { window.__speech.spoken.push(utterance.text); };
+    let loaded = !loadLater;
+    window.__speech.loadVoices = () => {
+      loaded = true;
+      window.speechSynthesis.dispatchEvent(new Event("voiceschanged"));
+    };
+    // Real SpeechSynthesisUtterance only accepts real voice objects.
+    window.SpeechSynthesisUtterance = class {
+      constructor(text) { this.text = text; this.lang = ""; this.voice = null; this.rate = 1; }
+    };
+    window.speechSynthesis.getVoices = () => (loaded ? voices.map((voice) => ({ ...voice })) : []);
+    window.speechSynthesis.speak = (utterance) => {
+      window.__speech.spoken.push(utterance.text);
+      window.__speech.utterances.push({ text: utterance.text, voice: utterance.voice?.voiceURI || null, lang: utterance.lang });
+    };
     window.speechSynthesis.cancel = () => { window.__speech.cancels += 1; };
-  });
+  }, { voices, loadLater });
 }
 
 async function spokenCount(page) {

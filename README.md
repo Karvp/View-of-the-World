@@ -12,6 +12,7 @@
 - A quick communication board for expressing needs.
 - Local progress tracking and personalization.
 - Family-created content packs using familiar images and optional voice data.
+- Read-aloud in Vietnamese with the device's Vietnamese voice (chosen in Settings → Giọng đọc). Without one, the app stays silent instead of reading Vietnamese with a foreign voice, and Settings explains how to install one.
 - Adult-facing progress, content, and settings areas behind an adult lock (press and hold for 2 seconds), which can be turned off in Settings.
 - Switch-scanning and reduced-complexity options for additional accessibility support.
 - Installable PWA that works offline and offers a reload when a new version is available.

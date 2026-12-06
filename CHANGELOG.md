@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased (3.3.0 — Vietnamese voice, in progress)
+
+- A2 (Layer 1): the app reads aloud only with a Vietnamese voice. It picks one explicitly (exact vi-VN first, then voices that work offline) instead of letting the browser fall back to the system voice, which often read Vietnamese with English pronunciation.
+- A2: new setting "Giọng đọc" lists the Vietnamese voices on the device ("Tự động" by default) with a "Nghe thử" button. A saved voice that is missing on another device is kept, and "Tự động" is used meanwhile.
+- A2: on a device without a Vietnamese voice the app stays silent (text and pictures only), hides the "Nghe" and "Đọc" buttons (except for packs with a recorded voice), shows install steps in Settings and tells the adult once. Browsers without speech support no longer show a warning toast for every sentence.
+- Tests: tests/a2-voice.spec.js; the test helper now fakes the device's voice list.
+
 ## 3.2.1 — 2026-12-06
 
 - B1: the break reminder dropdown offers "Sau 4 phút" (the default); saving Settings no longer turns reminders off.

@@ -644,6 +644,26 @@ header('Cache-Control: no-cache, max-age=0, must-revalidate');
                 <input type="checkbox" id="narrationSetting">
                 <span><strong>Tự đọc hướng dẫn</strong><small>Dùng giọng đọc có sẵn trên thiết bị.</small></span>
               </label>
+              <label class="select-row" for="voiceSetting">
+                <span><strong>Giọng đọc</strong><small>Chỉ dùng giọng tiếng Việt có trên thiết bị. “Tự động” chọn giọng tốt nhất, ưu tiên giọng dùng được khi không có mạng.</small></span>
+                <select id="voiceSetting">
+                  <option value="">Tự động</option>
+                </select>
+              </label>
+              <div class="voice-test-row">
+                <p class="setting-note" id="voiceStatus" role="status">Đang tìm giọng đọc tiếng Việt trên thiết bị…</p>
+                <button class="quiet-button support-icon-button" type="button" id="testVoiceBtn"><svg class="ui-icon ui-icon--button" aria-hidden="true" focusable="false"><use href="#ui-volume"></use></svg><span>Nghe thử</span></button>
+              </div>
+              <div class="voice-install-help" id="voiceInstallHelp" hidden>
+                <strong>Cách thêm giọng tiếng Việt (tên mục theo menu tiếng Anh):</strong>
+                <ul>
+                  <li><b>Windows:</b> mở app bằng <b>Microsoft Edge</b>, có sẵn giọng tiếng Việt (cần mạng). Chrome trên Windows thường không thấy giọng thêm ở Settings → Time &amp; language → Speech → Add voices.</li>
+                  <li><b>Android:</b> Settings → System → Languages &amp; input → Text-to-speech output → Speech Services by Google → ⚙ → Install voice data → Vietnamese.</li>
+                  <li><b>iPhone / iPad:</b> Settings → Accessibility → Spoken Content → Voices → Vietnamese → tải một giọng.</li>
+                  <li><b>Mac:</b> System Settings → Accessibility → Spoken Content → System Voice → Manage Voices… → Vietnamese.</li>
+                </ul>
+                <small>Sau khi cài, đóng hẳn trình duyệt (mọi cửa sổ) rồi mở lại app. Tên mục có thể khác một chút tùy máy.</small>
+              </div>
             </fieldset>
 
             <fieldset class="settings-card settings-card--display-controls">
