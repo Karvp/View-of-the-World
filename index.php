@@ -325,6 +325,7 @@ header('Cache-Control: no-cache, max-age=0, must-revalidate');
             <button class="quiet-button quiet-button--back" type="button" id="leaveActivityBtn">← Xong</button>
             <div class="mission-progress" id="roundDots" aria-label="Tiến trình chặng"></div>
             <div class="play-top-actions">
+              <button class="quiet-button quiet-mode-chip" type="button" id="quietModeChip" hidden><svg class="ui-icon play-control-icon" aria-hidden="true" focusable="false"><use href="#ui-volume"></use></svg><span class="quiet-mode-label">Đang yên lặng · <span class="quiet-mode-undo">Bật tiếng</span></span></button>
               <button class="communication-button" type="button" id="communicationBtn"><svg class="ui-icon play-control-icon" aria-hidden="true" focusable="false"><use href="#ui-message"></use></svg> Con cần gì?</button>
               <button class="quiet-button" type="button" id="pauseBtn"><svg class="ui-icon play-control-icon" aria-hidden="true" focusable="false"><use href="#ui-pause"></use></svg> Nghỉ</button>
             </div>
@@ -710,6 +711,7 @@ header('Cache-Control: no-cache, max-age=0, must-revalidate');
                 <span><strong>Nhắc nghỉ</strong><small>Chỉ gợi ý, không khóa hoạt động.</small></span>
                 <select id="breakSetting">
                   <option value="3">Sau 3 phút</option>
+                  <option value="4">Sau 4 phút</option>
                   <option value="5">Sau 5 phút</option>
                   <option value="8">Sau 8 phút</option>
                   <option value="0">Không nhắc</option>
@@ -733,6 +735,14 @@ header('Cache-Control: no-cache, max-age=0, must-revalidate');
                 </select>
               </label>
               <p class="setting-note">Quét chỉ chạy trong màn chơi và bảng giao tiếp. Chuột, cảm ứng và bàn phím vẫn hoạt động bình thường.</p>
+            </fieldset>
+
+            <fieldset class="settings-card settings-card--adult-lock">
+              <legend>Khu vực người lớn</legend>
+              <label class="toggle-row">
+                <input type="checkbox" id="adultLockSetting">
+                <span><strong>Khóa khu vực người lớn</strong><small>Người lớn nhấn giữ 2 giây để mở Cài đặt, Tiến trình và Nội dung.</small></span>
+              </label>
             </fieldset>
           </div>
 
@@ -760,6 +770,11 @@ header('Cache-Control: no-cache, max-age=0, must-revalidate');
         </div>
       </section>
     </main>
+  </div>
+
+  <div class="app-update-banner" id="appUpdateBanner" role="status" hidden>
+    <span class="app-update-message">Có bản mới của ứng dụng.</span>
+    <button type="button" class="primary-button" id="appUpdateReloadBtn">Tải lại</button>
   </div>
 
   <div class="toast toast--info" id="toast" role="status" aria-live="polite" aria-atomic="true">

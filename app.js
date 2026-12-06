@@ -7,6 +7,11 @@
     packs: "votw.content-packs.v1"
   };
 
+  // One version number for everything the app stores or exports (progress,
+  // full backup, progress export). Raise it when the stored data format
+  // changes, and add the upgrade step to migrateBackup().
+  const DATA_SCHEMA_VERSION = 4;
+
   const DEFAULT_PREFERENCES = {
     visualMode: "calm",
     highContrast: false,
@@ -17,6 +22,9 @@
     largeTargets: true,
     labels: false,
     preschoolMode: true,
+    // Press-and-hold gate for Settings, Progress and Content. Independent of
+    // preschool mode; presets never change it.
+    adultLock: true,
     supportLevel: "high",
     stableDifficulty: true,
     errorlessSupport: true,
@@ -29,7 +37,7 @@
   };
 
   const DEFAULT_PROGRESS = {
-    version: 2.9,
+    version: DATA_SCHEMA_VERSION,
     sessions: [],
     activities: {
       match: { difficulty: 0, sessions: 0, totalHints: 0, lastAccuracy: null },
@@ -153,7 +161,7 @@
     ],
     classify: [
       ["Thời lượng", "3–5 phút"],
-      ["Lựa chọn", "2–3 nhóm"],
+      ["Lựa chọn", "2 nhóm"],
       ["Tốc độ", "Không đếm ngược"],
       ["Hỗ trợ", "Chỉ nhóm nên thử tiếp"]
     ],
@@ -224,7 +232,7 @@
     classify: {
       summary: "Chọn nhóm phù hợp cho một đồ vật bằng nút lớn, không kéo-thả.",
       needs: ["visual", "cognitive"],
-      who: ["Đã quen ghép hình", "Đang luyện nhóm khái niệm cụ thể", "Có thể chọn giữa 2–3 nhóm"],
+      who: ["Đã quen ghép hình", "Đang luyện nhóm khái niệm cụ thể", "Có thể chọn giữa 2 nhóm"],
       about: "Một đồ vật xuất hiện và trẻ chọn nhóm phù hợp. Phần đúng được giữ lại; chế độ gợi ý ít lỗi có thể làm nổi lựa chọn nên thử tiếp.",
       skills: {
         "Nhận thức": ["Phân nhóm", "Hình thành khái niệm cụ thể", "Đưa ra lựa chọn"],
@@ -438,11 +446,16 @@
   let contentPacks = normalizePacks(loadArrayJson(STORAGE_KEYS.packs));
   let session = null;
   let breakTimer = null;
+  let breakDueAt = 0;
+  let breakRemainingMs = 0;
+  let breakReminderPending = false;
   let toastTimer = null;
   let answerFeedbackTimer = null;
   let answerFeedbackHideTimer = null;
   let audioContext = null;
-  let lastFocusedBeforeModal = null;
+  // One entry per open dialog: { modal, opener }. Lets stacked dialogs each
+  // return focus to whatever opened them.
+  const modalFocusStack = [];
   let scanTimer = null;
   let scanIndex = -1;
   let scanTargets = [];
@@ -461,6 +474,9 @@
   let editingPackId = null;
   let dialogResolver = null;
   let dialogPreviousFocus = null;
+  let waitingWorker = null;
+  let appUpdateRequested = false;
+  let appReloading = false;
 
   const els = {};
 
@@ -485,9 +501,52 @@
     updateHome();
     showScreen("home", false);
 
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("sw.js").catch(() => {});
+    registerServiceWorker();
+  }
+
+  // B7: a new release installs in the background and waits. The page offers
+  // "Tải lại" (never during an activity); pressing it activates the new
+  // version and reloads.
+  function registerServiceWorker() {
+    if (!("serviceWorker" in navigator)) return;
+    document.getElementById("appUpdateReloadBtn")?.addEventListener("click", applyAppUpdate);
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      // Only reload when the adult asked for it; a silent takeover (upgrade
+      // from v3.2) must not restart a running activity.
+      if (!appUpdateRequested || appReloading) return;
+      appReloading = true;
+      window.location.reload();
+    });
+    navigator.serviceWorker.register("sw.js").then((registration) => {
+      if (registration.waiting && navigator.serviceWorker.controller) offerAppUpdate(registration.waiting);
+      registration.addEventListener("updatefound", () => {
+        const worker = registration.installing;
+        worker?.addEventListener("statechange", () => {
+          if (worker.state === "installed" && navigator.serviceWorker.controller) offerAppUpdate(worker);
+        });
+      });
+    }).catch(() => {});
+  }
+
+  function offerAppUpdate(worker) {
+    waitingWorker = worker;
+    syncUpdateBanner();
+  }
+
+  function syncUpdateBanner() {
+    const banner = document.getElementById("appUpdateBanner");
+    if (!banner) return;
+    const playing = document.documentElement.dataset.screen === "play";
+    banner.hidden = !waitingWorker || playing;
+  }
+
+  function applyAppUpdate() {
+    if (!waitingWorker || waitingWorker.state === "redundant") {
+      window.location.reload();
+      return;
     }
+    appUpdateRequested = true;
+    waitingWorker.postMessage({ type: "SKIP_WAITING" });
   }
 
   function cacheElements() {
@@ -562,7 +621,7 @@
     document.querySelectorAll("[data-route]").forEach((button) => {
       button.addEventListener("click", () => {
         const route = button.dataset.route;
-        if (button.dataset.adultRoute && preferences.preschoolMode && !isAdultUnlocked()) {
+        if (button.dataset.adultRoute && !adultAccessOpen()) {
           openAdultGate(route);
           return;
         }
@@ -604,6 +663,7 @@
       }
       dialogPreviousFocus = null;
       resolver?.(accepted);
+      window.setTimeout(flushPendingBreakReminder, 0);
     };
 
     els.appDialogCancelBtn.addEventListener("click", () => finish(false));
@@ -778,7 +838,7 @@
 
     document.querySelectorAll("[data-adult-destination]").forEach((button) => {
       button.addEventListener("click", () => {
-        if (!isAdultUnlocked()) return;
+        if (!adultAccessOpen()) return;
         touchAdultAccess();
         const destination = button.dataset.adultDestination;
         closeAdultGate();
@@ -803,12 +863,19 @@
     return Date.now() < adultUnlockedUntil;
   }
 
+  // True when an adult may enter the adult area right now: the lock is off,
+  // or it was unlocked with press-and-hold in the last few minutes.
+  function adultAccessOpen() {
+    return !preferences.adultLock || isAdultUnlocked();
+  }
+
   function isAdultScreenActive() {
     const active = document.querySelector("[data-screen].is-active")?.dataset.screen;
     return ["progress", "guide", "packs", "settings"].includes(active);
   }
 
   function touchAdultAccess() {
+    if (!preferences.adultLock) return;
     if (!isAdultUnlocked() && adultUnlockedUntil !== 0) return;
     adultUnlockedUntil = Date.now() + 5 * 60 * 1000;
     if (adultIdleTimer) window.clearTimeout(adultIdleTimer);
@@ -820,29 +887,40 @@
     adultUnlockedUntil = 0;
     if (adultIdleTimer) window.clearTimeout(adultIdleTimer);
     adultIdleTimer = null;
+    if (!preferences.adultLock) {
+      // The lock was turned off while unlocked: nothing to lock any more.
+      syncAdultAccessUI();
+      return;
+    }
     syncAdultAccessUI();
     if (returnHome && isAdultScreenActive()) showScreen("home");
     if (notify) showToast("Khu vực người lớn đã được khóa.", "info");
   }
 
   function openAdultGate(route = null) {
-    if (!preferences.preschoolMode) {
-      if (route) showScreen(route);
+    // Lock off: a route opens directly; the gate button shows the menu with
+    // no press-and-hold.
+    if (!preferences.adultLock && route) {
+      showScreen(route);
       return;
     }
     pendingAdultRoute = route;
-    lastFocusedBeforeModal = document.activeElement;
+    if (els.adultGateModal.hidden) rememberFocus(els.adultGateModal);
     els.adultGateModal.hidden = false;
-    if (isAdultUnlocked()) showAdultMenu();
-    else resetAdultGateView();
-    els.adultHoldBtn?.focus();
+    if (adultAccessOpen()) {
+      showAdultMenu();
+      els.adultMenu?.querySelector("button")?.focus();
+    } else {
+      resetAdultGateView();
+      els.adultHoldBtn?.focus();
+    }
   }
 
   function closeAdultGate() {
     cancelAdultHold(false);
     els.adultGateModal.hidden = true;
     pendingAdultRoute = null;
-    if (lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === "function") lastFocusedBeforeModal.focus();
+    restoreFocus(els.adultGateModal);
   }
 
   function resetAdultGateView() {
@@ -884,18 +962,32 @@
   }
 
   function showAdultMenu() {
-    document.getElementById("adultGateTitle").textContent = "Đã mở khu vực người lớn";
-    document.getElementById("adultGateHelp").textContent = "Chọn nơi bạn muốn quản lý. Khu vực này sẽ tự khóa lại sau một lúc.";
+    const locked = preferences.adultLock;
+    document.getElementById("adultGateTitle").textContent = locked ? "Đã mở khu vực người lớn" : "Bạn muốn mở phần nào?";
+    document.getElementById("adultGateHelp").textContent = locked
+      ? "Chọn nơi bạn muốn quản lý. Khu vực này sẽ tự khóa lại sau một lúc."
+      : "Chọn nơi bạn muốn quản lý. Khóa đang tắt; có thể bật lại trong Cài đặt.";
+    const lockNow = document.getElementById("adultLockNowBtn");
+    if (lockNow) lockNow.hidden = !locked;
+    const note = document.querySelector(".adult-unlock-note");
+    if (note) note.hidden = !locked;
     els.adultHoldBtn.hidden = true;
     els.adultMenu.hidden = false;
   }
 
   function syncAdultAccessUI() {
-    const unlocked = isAdultUnlocked();
-    document.documentElement.dataset.adultUnlocked = unlocked ? "true" : "false";
+    // CSS reads data-adult-unlocked to decide which adult entry points are
+    // visible; with the lock off the area counts as always open.
+    const unlocked = adultAccessOpen();
+    const html = document.documentElement;
+    html.dataset.adultUnlocked = unlocked ? "true" : "false";
+    html.dataset.adultLock = preferences.adultLock ? "on" : "off";
     if (els.adultGateBtn) {
-      els.adultGateBtn.setAttribute("aria-label", unlocked ? "Quản lý hoặc khóa khu vực người lớn" : "Mở khu vực người lớn");
-      els.adultGateBtn.title = unlocked ? "Khu vực người lớn đang mở" : "Mở khu vực người lớn";
+      const label = !preferences.adultLock
+        ? "Mở khu vực người lớn"
+        : (unlocked ? "Quản lý hoặc khóa khu vực người lớn" : "Mở khu vực người lớn");
+      els.adultGateBtn.setAttribute("aria-label", label);
+      els.adultGateBtn.title = preferences.adultLock && unlocked ? "Khu vực người lớn đang mở" : "Mở khu vực người lớn";
     }
   }
 
@@ -1010,15 +1102,16 @@
       `).join("");
     }
 
+    if (els.gameInfoModal.hidden) rememberFocus(els.gameInfoModal);
     els.gameInfoModal.hidden = false;
-    lastFocusedBeforeModal = document.activeElement;
     document.getElementById("closeGameInfoBtn")?.focus();
   }
 
   function closeGameInfo() {
     if (!els.gameInfoModal) return;
     els.gameInfoModal.hidden = true;
-    if (lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === "function") lastFocusedBeforeModal.focus();
+    restoreFocus(els.gameInfoModal);
+    flushPendingBreakReminder();
   }
 
   function bindSettings() {
@@ -1060,6 +1153,20 @@
     document.getElementById("communicationBtn").addEventListener("click", openCommunicationBoard);
     els.homeCommunicationBtn?.addEventListener("click", openCommunicationBoard);
     document.getElementById("resumeBtn").addEventListener("click", closePause);
+    document.getElementById("quietModeChip")?.addEventListener("click", () => {
+      if (session) session.quiet = false;
+      syncQuietChip();
+      document.getElementById("communicationBtn")?.focus();
+    });
+    // The break reminder counts only time the app is actually in front of
+    // the child: stop the countdown while the tab/app is in the background.
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        pauseBreakCountdown();
+      } else if (els.pauseModal.hidden && document.getElementById("playScreen").classList.contains("is-active")) {
+        startBreakCountdown();
+      }
+    });
     document.getElementById("finishFromPauseBtn").addEventListener("click", () => {
       closePause();
       endActivityEarly();
@@ -1273,11 +1380,14 @@
   }
 
   function showScreen(name, focus = true) {
-    document.documentElement.dataset.screen = name;
-    if (["progress", "guide", "packs", "settings"].includes(name) && preferences.preschoolMode && !isAdultUnlocked()) {
+    if (["progress", "guide", "packs", "settings"].includes(name) && !adultAccessOpen()) {
       openAdultGate(name);
       return;
     }
+    // Set only after the gate check, so a blocked route never leaves
+    // html[data-screen] pointing at a screen that is not shown.
+    document.documentElement.dataset.screen = name;
+    syncUpdateBanner();
     syncAdultAccessUI();
     document.querySelectorAll("[data-screen]").forEach((screen) => {
       screen.classList.toggle("is-active", screen.dataset.screen === name);
@@ -1292,7 +1402,7 @@
     if (name === "packs") { touchAdultAccess(); renderContentPacks(); }
     if (name === "settings") { touchAdultAccess(); syncSettingsForm(); }
     if (name === "home") updateHome();
-    if (name === "play") scheduleScanRefresh();
+    if (name === "play") { scheduleScanRefresh(); syncQuietChip(); }
     else stopSwitchScan();
 
     if (focus) {
@@ -2459,7 +2569,10 @@
 
   function endActivityEarly() {
     clearBreakTimer();
-    if (els.communicationModal) els.communicationModal.hidden = true;
+    if (els.communicationModal) {
+      els.communicationModal.hidden = true;
+      forgetFocus(els.communicationModal);
+    }
     session = null;
     closePause();
     showScreen("home");
@@ -2592,6 +2705,7 @@
       textSize: document.getElementById("textSizeSetting").value,
       largeTargets: document.getElementById("largeTargetsSetting").checked,
       preschoolMode: document.getElementById("preschoolModeSetting").checked,
+      adultLock: document.getElementById("adultLockSetting").checked,
       supportLevel: document.getElementById("supportLevelSetting").value,
       stableDifficulty: document.getElementById("stableDifficultySetting").checked,
       errorlessSupport: document.getElementById("errorlessSupportSetting").checked,
@@ -2599,7 +2713,11 @@
       labels: document.getElementById("labelsSetting").checked,
       pace: document.getElementById("paceSetting").value,
       autoHint: document.getElementById("autoHintSetting").checked,
-      breakMinutes: Number(document.getElementById("breakSetting").value),
+      // An empty dropdown (stored value with no matching option) must not turn
+      // the reminder off: keep the current value instead of saving Number("") = 0.
+      breakMinutes: document.getElementById("breakSetting").value === ""
+        ? preferences.breakMinutes
+        : Number(document.getElementById("breakSetting").value),
       switchScanning: document.getElementById("switchScanningSetting").checked,
       scanSpeed: Number(document.getElementById("scanSpeedSetting").value)
     };
@@ -2615,6 +2733,7 @@
     document.getElementById("textSizeSetting").value = preferences.textSize;
     document.getElementById("largeTargetsSetting").checked = preferences.largeTargets;
     document.getElementById("preschoolModeSetting").checked = Boolean(preferences.preschoolMode);
+    document.getElementById("adultLockSetting").checked = preferences.adultLock !== false;
     document.getElementById("supportLevelSetting").value = preferences.supportLevel || "high";
     document.getElementById("stableDifficultySetting").checked = preferences.stableDifficulty !== false;
     document.getElementById("errorlessSupportSetting").checked = preferences.errorlessSupport !== false;
@@ -2660,22 +2779,101 @@
     scheduleScanRefresh();
   }
 
+  // Break reminder: counts only time actually spent playing. The countdown
+  // pauses while the pause dialog is open and starts again on resume, so a
+  // reminder comes every N minutes of play.
+  function breakIntervalMs() {
+    return (preferences.breakMinutes || 0) * 60 * 1000;
+  }
+
+  // B4: shows "Đang yên lặng · Bật tiếng" in the play bar while "Yên hơn"
+  // is active, so an adult can see why the app is silent and undo it.
+  function syncQuietChip() {
+    const chip = document.getElementById("quietModeChip");
+    if (chip) chip.hidden = !session?.quiet;
+  }
+
   function scheduleBreakReminder() {
     clearBreakTimer();
-    if (!preferences.breakMinutes || !session) return;
-    breakTimer = window.setTimeout(() => {
-      if (!session || session.type === "checkin") return;
-      openPause(true);
-    }, preferences.breakMinutes * 60 * 1000);
+    if (!breakIntervalMs() || !session) return;
+    breakRemainingMs = breakIntervalMs();
+    startBreakCountdown();
+  }
+
+  function startBreakCountdown() {
+    if (breakTimer || !session || breakRemainingMs <= 0) return;
+    breakDueAt = Date.now() + breakRemainingMs;
+    breakTimer = window.setTimeout(onBreakDue, breakRemainingMs);
+  }
+
+  function pauseBreakCountdown() {
+    if (!breakTimer) return;
+    window.clearTimeout(breakTimer);
+    breakTimer = null;
+    breakRemainingMs = Math.max(0, breakDueAt - Date.now());
   }
 
   function clearBreakTimer() {
     if (breakTimer) window.clearTimeout(breakTimer);
     breakTimer = null;
+    breakRemainingMs = 0;
+    breakReminderPending = false;
+  }
+
+  function onBreakDue() {
+    breakTimer = null;
+    if (!session || session.type === "checkin") return;
+    breakRemainingMs = breakIntervalMs();
+    // A child using the communication board (or any other dialog) is never
+    // interrupted: hold the reminder until that dialog closes.
+    const otherDialogOpen = (els.communicationModal && !els.communicationModal.hidden)
+      || (els.appDialog && !els.appDialog.hidden)
+      || (els.gameInfoModal && !els.gameInfoModal.hidden);
+    if (otherDialogOpen) {
+      breakReminderPending = true;
+      return;
+    }
+    openPause(true);
+  }
+
+  function flushPendingBreakReminder() {
+    if (!breakReminderPending) return;
+    const playActive = Boolean(session) && document.getElementById("playScreen").classList.contains("is-active");
+    const anyDialogOpen = Boolean(document.querySelector(".modal-backdrop:not([hidden])"));
+    if (!playActive) { breakReminderPending = false; return; }
+    if (anyDialogOpen) return;
+    breakReminderPending = false;
+    openPause(true);
+  }
+
+  function rememberFocus(modal) {
+    forgetFocus(modal);
+    modalFocusStack.push({ modal, opener: document.activeElement });
+  }
+
+  function forgetFocus(modal) {
+    const index = modalFocusStack.findIndex((entry) => entry.modal === modal);
+    if (index !== -1) modalFocusStack.splice(index, 1);
+  }
+
+  function canReceiveFocus(element) {
+    return Boolean(element) && element !== document.body && element.isConnected
+      && typeof element.focus === "function" && element.getClientRects().length > 0
+      && !element.closest("[hidden]");
+  }
+
+  function restoreFocus(modal) {
+    const index = modalFocusStack.findIndex((entry) => entry.modal === modal);
+    if (index === -1) return;
+    const [entry] = modalFocusStack.splice(index, 1);
+    const candidates = [entry.opener, ...modalFocusStack.map((item) => item.opener).reverse(), els.mainContent];
+    candidates.find(canReceiveFocus)?.focus({ preventScroll: true });
   }
 
   function openPause(fromReminder = false) {
-    lastFocusedBeforeModal = document.activeElement;
+    if (els.pauseModal.hidden) rememberFocus(els.pauseModal);
+    pauseBreakCountdown();
+    breakReminderPending = false;
     updatePictureRoutine("rest");
     els.pauseModal.hidden = false;
     scheduleScanRefresh();
@@ -2691,11 +2889,12 @@
     else if (session?.phase === "intro") updatePictureRoutine("listen");
     else if (session?.phase === "break") updatePictureRoutine("rest");
     scheduleScanRefresh();
-    if (lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === "function") lastFocusedBeforeModal.focus();
+    restoreFocus(els.pauseModal);
+    if (document.getElementById("playScreen").classList.contains("is-active")) startBreakCountdown();
   }
 
   function speak(text, force = false) {
-    if (!force && !preferences.narration) return;
+    if (!force && (!preferences.narration || session?.quiet)) return;
     if (!("speechSynthesis" in window)) {
       showToast("Thiết bị này không hỗ trợ đọc văn bản.", "warning");
       return;
@@ -2708,7 +2907,7 @@
   }
 
   function playSuccessTone(sessionComplete = false) {
-    if (!preferences.sound) return;
+    if (!preferences.sound || session?.quiet) return;
     try {
       audioContext ||= new (window.AudioContext || window.webkitAudioContext)();
       const now = audioContext.currentTime;
@@ -3068,12 +3267,20 @@
       if (!pack || typeof pack !== "object") return null;
       const type = pack.type === "focus" ? "focus" : pack.type === "match" ? "match" : null;
       const title = String(pack.title || "").trim().slice(0, 48);
+      const usedIds = new Set();
       const items = Array.isArray(pack.items) ? pack.items.map((item, index) => {
         const image = sanitizeImageData(item?.image);
         const symbol = String(item?.symbol || "").slice(0, 8);
         const label = String(item?.label || `Mục ${index + 1}`).trim().slice(0, 36) || `Mục ${index + 1}`;
         if (!image && !symbol) return null;
-        return { id: String(item?.id || `item-${index}`), symbol: symbol || "▧", label, ...(image ? { image } : {}) };
+        // Item ids must be unique within a pack: the match game treats two
+        // items with the same id as a pair.
+        let id = String(item?.id || "").slice(0, 64);
+        if (!id || usedIds.has(id)) {
+          do { id = `item-${index}-${Math.random().toString(36).slice(2, 8)}`; } while (usedIds.has(id));
+        }
+        usedIds.add(id);
+        return { id, symbol: symbol || "▧", label, ...(image ? { image } : {}) };
       }).filter(Boolean).slice(0, 12) : [];
       if (!type || !title || items.length < 4) return null;
       const voiceData = sanitizeAudioData(pack.voiceData);
@@ -3141,7 +3348,7 @@
   }
 
   function openCommunicationBoard() {
-    lastFocusedBeforeModal = document.activeElement;
+    if (els.communicationModal.hidden) rememberFocus(els.communicationModal);
     if (els.communicationMoreGrid) els.communicationMoreGrid.hidden = true;
     if (els.communicationMoreBtn) {
       els.communicationMoreBtn.setAttribute("aria-expanded", "false");
@@ -3152,27 +3359,32 @@
     document.querySelector("[data-comm]")?.focus();
   }
 
-  function closeCommunicationBoard() {
+  function closeCommunicationBoard({ showPendingReminder = true } = {}) {
     els.communicationModal.hidden = true;
     scheduleScanRefresh();
-    if (lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === "function") lastFocusedBeforeModal.focus();
+    restoreFocus(els.communicationModal);
+    if (showPendingReminder) flushPendingBreakReminder();
   }
 
   function handleCommunicationChoice(choice) {
     const button = els.communicationModal.querySelector(`[data-comm="${choice}"]`);
     const voice = button?.dataset.voice || button?.textContent?.trim() || "";
     if (voice) speak(voice, true);
-    closeCommunicationBoard();
+    // A held break reminder is shown after the choice is handled, not before.
+    closeCommunicationBoard({ showPendingReminder: false });
 
     // AAC remains useful even when no game is running. Game actions are only
     // added while the play screen is actually active; communication never depends on a session.
     const gameIsActive = Boolean(session) && document.getElementById("playScreen").classList.contains("is-active");
-    if (!gameIsActive) return;
+    if (!gameIsActive) { breakReminderPending = false; return; }
     if (choice === "pause") openPause(false);
     else if (choice === "help") { if (session.current) requestHint(); }
-    else if (choice === "quiet") { preferences.sound = false; applyPreferences(); }
+    // "Yên hơn": quiet for the rest of this activity only. Saved settings are
+    // not touched; the next activity speaks normally again.
+    else if (choice === "quiet") { session.quiet = true; syncQuietChip(); }
     else if (choice === "explain") { speak(els.gameInstruction.textContent, true); }
     else if (choice === "finish") endActivityEarly();
+    flushPendingBreakReminder();
   }
 
   function scheduleScanRefresh() {
@@ -3239,7 +3451,7 @@
   function exportFullBackup() {
     const payload = {
       schema: "votw-full-backup",
-      schemaVersion: 3.1,
+      schemaVersion: DATA_SCHEMA_VERSION,
       exportedAt: new Date().toISOString(),
       app: "Góc nhìn quanh em",
       privacyNotice: "Tệp này có thể chứa tiến trình, cài đặt, ảnh và bản thu cục bộ do người lớn thêm.",
@@ -3260,6 +3472,11 @@
       if (file.size > 12 * 1024 * 1024) throw new Error("backup too large");
       const parsed = JSON.parse(await file.text());
       if (!parsed || parsed.schema !== "votw-full-backup") throw new Error("wrong schema");
+      if (Number(parsed.schemaVersion) > DATA_SCHEMA_VERSION) {
+        showToast("Tệp sao lưu này được tạo bởi phiên bản mới hơn của ứng dụng. Hãy cập nhật ứng dụng rồi thử lại.", "error");
+        return;
+      }
+      migrateBackup(parsed);
 
       const nextPreferences = normalizePreferences(parsed.preferences || {});
       const nextProgress = normalizeProgress(parsed.progress || {});
@@ -3306,6 +3523,14 @@
     }
   }
 
+  // Upgrades an older backup in place. Versions 2.9 and 3.1 need no changes
+  // beyond the normalize*() functions; future format changes go here, one
+  // step per version.
+  function migrateBackup(parsed) {
+    parsed.schemaVersion = DATA_SCHEMA_VERSION;
+    return parsed;
+  }
+
   function cancelPackEditSilently() {
     editingPackId = null;
     pendingPhotoItems = [];
@@ -3325,7 +3550,7 @@
     const payload = {
       exportedAt: new Date().toISOString(),
       app: "Góc nhìn quanh em",
-      schemaVersion: 2.9,
+      schemaVersion: DATA_SCHEMA_VERSION,
       note: "Dữ liệu mô tả hoạt động, thời lượng và hỗ trợ đã dùng; không phải đánh giá lâm sàng hoặc điểm năng lực.",
       preferences,
       progress
@@ -3368,12 +3593,14 @@
       largeTargets: raw.largeTargets !== false,
       labels: Boolean(raw.labels),
       preschoolMode: raw.preschoolMode !== false,
+      adultLock: raw.adultLock !== false,
       supportLevel: ["high", "medium", "low"].includes(raw.supportLevel) ? raw.supportLevel : "high",
       stableDifficulty: raw.stableDifficulty !== false,
       errorlessSupport: raw.errorlessSupport !== false,
       showAdvancedActivities: Boolean(raw.showAdvancedActivities),
       pace: ["gentle", "steady"].includes(raw.pace) ? raw.pace : "gentle",
       autoHint: raw.autoHint !== false,
+      // Allowed values must match the #breakSetting options in index.php.
       breakMinutes: [0, 3, 4, 5, 8].includes(Number(raw.breakMinutes)) ? Number(raw.breakMinutes) : DEFAULT_PREFERENCES.breakMinutes,
       switchScanning: Boolean(raw.switchScanning),
       scanSpeed: [0, 1200, 1800, 2500].includes(Number(raw.scanSpeed)) ? Number(raw.scanSpeed) : DEFAULT_PREFERENCES.scanSpeed
@@ -3385,7 +3612,7 @@
     return {
       ...base,
       ...value,
-      version: 2.9,
+      version: DATA_SCHEMA_VERSION,
       sessions: Array.isArray(value?.sessions)
         ? value.sessions.slice(-500).map((item) => ({
             ...item,

@@ -12,9 +12,9 @@
 - A quick communication board for expressing needs.
 - Local progress tracking and personalization.
 - Family-created content packs using familiar images and optional voice data.
-- Adult-facing progress, content, and settings areas opened through a hold interaction.
+- Adult-facing progress, content, and settings areas behind an adult lock (press and hold for 2 seconds), which can be turned off in Settings.
 - Switch-scanning and reduced-complexity options for additional accessibility support.
-- Installable PWA behavior through the web manifest and service worker.
+- Installable PWA that works offline and offers a reload when a new version is available.
 
 ## Run locally
 
@@ -24,15 +24,41 @@ The production app has no npm, Composer, or database dependency. A PHP 8.1+ serv
 php -S 127.0.0.1:8080
 ```
 
-Then open `http://127.0.0.1:8080/index.php`.
+Then open `http://127.0.0.1:8080/index.php`. Under WSL, the Windows browser can open the same address.
 
-For syntax checks during development:
+Without PHP, the Node test server serves the same page and security headers (Node 22, after `npm ci`):
 
 ```bash
-node --check app.js
-php -l index.php
-php -l manifest.php
+npm run serve:test   # http://127.0.0.1:4173/index.php
 ```
+
+### Testing on a phone
+
+Service workers, offline mode and "Add to home screen" only work over HTTPS (or on `localhost`). The simplest way to open a local copy on a phone is a temporary HTTPS tunnel, for example [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/):
+
+```bash
+php -S 127.0.0.1:8080
+cloudflared tunnel --url http://localhost:8080   # in a second terminal
+```
+
+Open the printed `https://….trycloudflare.com/index.php` address on the phone. Anyone with the link can open it while the tunnel runs; stop it with Ctrl+C. Plain HTTP over the local network also works for layout checks, but without the service worker.
+
+## Tests
+
+The production app has no npm dependency; npm is only used for development tooling.
+
+```bash
+node --check app.js && node --check sw.js
+php -l index.php && php -l manifest.php
+python3 -m unittest discover -s tests -v   # static checks, incl. service-worker version
+python3 tests/test_php_http.py             # needs PHP CLI
+
+npm ci                                     # first time only
+npx playwright install chromium            # first time only
+npm test                                   # browser tests (Playwright, Chromium)
+```
+
+`npm test` starts its own test server. Service-worker tests are tagged `@sw` and run one at a time. To replay a failed test step by step: `npx playwright show-trace test-results/<folder>/trace.zip`.
 
 ## Project layout
 
@@ -49,16 +75,25 @@ php -l manifest.php
 ├── sw.js                     # Service worker
 ├── manifest.webmanifest      # PWA manifest
 ├── manifest.php              # PHP manifest endpoint
-└── assets/icon.svg           # Application icon
+├── assets/icon.svg           # Application icon
+├── tests/                    # Python static/HTTP checks and Playwright browser tests
+│   └── support/              # Test server and shared test helpers
+├── implement_docs/           # Approved implementation plans
+├── package.json              # Development tooling only (Playwright)
+└── playwright.config.js      # Browser test configuration
 ```
 
-For a reproducible HTTP check, run `python3 tests/test_php_http.py` with PHP CLI installed. This starts PHP's local development server, verifies the production page, manifest, security headers and six assets, then stops the server. The same test runs in GitHub Actions.
+`python3 tests/test_php_http.py` starts PHP's local development server, verifies the production page, manifest, security headers and six assets, then stops the server. GitHub Actions runs it together with the static checks and the Playwright browser tests on every push and pull request.
 
 ## Deployment
 
 The application can be served from a standard PHP 8.1+ web host. Place the runtime files in the site's document root and open `index.php`. No build step is required.
 
-Because the app uses a service worker, a browser can temporarily retain an older UI after a deployment. A hard refresh or clearing the previous site/service-worker cache resolves that when checking a new release.
+Only the runtime files are needed on the server: `index.php`, `index.html`, `manifest.php`, `manifest.webmanifest`, `app.js`, `sw.js`, the five stylesheets and `assets/`. Development files (`tests/`, `implement_docs/`, `node_modules/`, `package*.json`, `playwright.config.js`) can be left out.
+
+New releases reach users without clearing caches: the service worker loads the page, scripts and styles from the network first and falls back to its cache only when offline (or after 4 seconds on a slow connection). When a new version has been installed in the background, an open page shows "Có bản mới của ứng dụng. [Tải lại]", never during an activity.
+
+For every release, bump `VERSION` in `sw.js` and add a matching `## x.y.z` heading at the top of `CHANGELOG.md`. CI fails if they differ, because without a new `VERSION` installed apps keep the old service worker.
 
 ## Data and privacy
 

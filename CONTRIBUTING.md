@@ -10,15 +10,20 @@ When changing the child-facing experience, prefer small and obvious interactions
 
 ## Local checks
 
-The production application does not require a package install. Before submitting a change, run the checks available on your system:
+The production application does not require a package install; npm is only used for the development test tooling. Before submitting a change, run the checks available on your system (see the README's "Tests" section for first-time setup):
 
 ```bash
-node --check app.js
-php -l index.php
-php -l manifest.php
+node --check app.js && node --check sw.js
+php -l index.php && php -l manifest.php
+python3 -m unittest discover -s tests
+npm test
 ```
 
-Also exercise the changed flow in a browser at both desktop and narrow/mobile viewport sizes. For service-worker changes, test once with a clean site cache.
+All checks also run in GitHub Actions. A bug fix should come with a Playwright test in `tests/` that fails before the fix and passes after it. Tests that change the test server's shared build marker must carry the `@sw` tag so they never run in parallel.
+
+Also exercise the changed flow in a browser at both desktop and narrow/mobile viewport sizes, in both preschool and general mode. For service-worker changes, test once with a clean site cache and once upgrading from the previous release.
+
+When preparing a release, bump `VERSION` in `sw.js` and add the matching heading at the top of `CHANGELOG.md`; CI checks that they match.
 
 ## Pull requests
 

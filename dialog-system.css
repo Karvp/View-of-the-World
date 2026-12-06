@@ -337,7 +337,7 @@ html[data-contrast="high"] .pack-edit-banner > span {
 
 
 /* Keep a compact lock/menu entry reachable while Adult Area is unlocked. */
-html[data-audience="preschool"][data-adult-unlocked="true"] .adult-gate-entry {
+html[data-audience][data-adult-unlocked="true"] .adult-gate-entry {
   display: grid !important;
   grid-template-columns: 22px;
   min-width: 48px;
@@ -347,6 +347,88 @@ html[data-audience="preschool"][data-adult-unlocked="true"] .adult-gate-entry {
   color: #285740;
 }
 
-html[data-audience="preschool"][data-adult-unlocked="true"] .adult-gate-entry span:last-child {
+html[data-audience][data-adult-unlocked="true"] .adult-gate-entry span:last-child {
   display: none;
+}
+
+
+/* ---------- B7: "new version" banner ----------
+   Bottom-left on desktop (the toast sits top-right); full width above the
+   bottom edge on phones. Hidden during activities by app.js. */
+.app-update-banner {
+  position: fixed;
+  z-index: 1150;
+  left: 22px;
+  bottom: 22px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: min(440px, calc(100vw - 28px));
+  padding: 10px 10px 10px 16px;
+  border: 1px solid var(--v28-line);
+  border-radius: 17px;
+  background: var(--v28-surface);
+  color: var(--v28-ink);
+  box-shadow: 0 14px 40px rgba(24, 42, 32, .14);
+}
+
+.app-update-banner[hidden] {
+  display: none;
+}
+
+.app-update-message {
+  font-size: .95rem;
+  font-weight: 690;
+  white-space: nowrap;
+}
+
+.app-update-banner .primary-button {
+  flex: 0 0 auto;
+  min-height: 44px;
+}
+
+@media (max-width: 620px) {
+  .app-update-banner {
+    left: 14px;
+    right: 14px;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+    max-width: none;
+    justify-content: space-between;
+  }
+
+  .app-update-message {
+    white-space: normal;
+  }
+}
+
+/* ---------- B4: "Đang yên lặng" chip in the play bar ---------- */
+.play-top-actions .quiet-mode-chip[hidden] {
+  display: none;
+}
+
+.play-top-actions .quiet-mode-chip {
+  border: 1px dashed var(--v28-line);
+  background: var(--v28-surface);
+  color: var(--v28-ink);
+}
+
+.quiet-mode-chip .quiet-mode-label {
+  white-space: nowrap;
+}
+
+.quiet-mode-chip .quiet-mode-undo {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* The child's communication and pause buttons keep their size; the chip
+   gives way (wraps to its own row) when space runs out. */
+.play-top-actions:has(.quiet-mode-chip:not([hidden])) {
+  flex-wrap: wrap;
+}
+
+.play-top-actions .communication-button,
+.play-top-actions #pauseBtn {
+  flex-shrink: 0;
+  white-space: nowrap;
 }

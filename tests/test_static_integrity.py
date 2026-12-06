@@ -36,3 +36,16 @@ class ProductionStaticIntegrity(unittest.TestCase):
         php = (ROOT / "index.php").read_text(encoding="utf-8")
         for header in ["Content-Security-Policy", "X-Content-Type-Options", "X-Frame-Options"]:
             self.assertIn(header, php)
+
+    def test_service_worker_version_matches_changelog(self):
+        # B7: forgetting to bump VERSION in sw.js means users never get the
+        # release, so the newest CHANGELOG heading must name the same version.
+        service_worker = (ROOT / "sw.js").read_text(encoding="utf-8")
+        match = re.search(r'const VERSION = "([0-9]+(?:\.[0-9]+)+)";', service_worker)
+        self.assertIsNotNone(match, "sw.js must define const VERSION = \"x.y.z\";")
+        changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        heading = next(line for line in changelog.splitlines() if line.startswith("## "))
+        newest = re.search(r"[0-9]+(?:\.[0-9]+)+", heading)
+        self.assertIsNotNone(newest, f"No version number in CHANGELOG heading: {heading}")
+        self.assertEqual(match.group(1), newest.group(0),
+                         "Bump VERSION in sw.js together with the newest CHANGELOG.md heading.")

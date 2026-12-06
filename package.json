@@ -1,0 +1,14 @@
+{
+  "name": "view-of-the-world",
+  "private": true,
+  "description": "Development tooling only. The production app has no npm dependency.",
+  "license": "GPL-3.0-only",
+  "scripts": {
+    "test": "playwright test",
+    "test:b": "playwright test tests/section-b.spec.js",
+    "serve:test": "node tests/support/server.js"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0"
+  }
+}
