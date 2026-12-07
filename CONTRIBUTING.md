@@ -21,7 +21,7 @@ npm test
 
 All checks also run in GitHub Actions. A bug fix should come with a Playwright test in `tests/` that fails before the fix and passes after it. Tests that change the test server's shared build marker must carry the `@sw` tag so they never run in parallel.
 
-Also exercise the changed flow in a browser at both desktop and narrow/mobile viewport sizes, in both preschool and general mode. For service-worker changes, test once with a clean site cache and once upgrading from the previous release.
+Also exercise the changed flow in a browser at desktop, tablet (portrait and landscape) and phone sizes, in both preschool and general mode. When a group of buttons or cards can change size (settings, number of visible games or support buttons), add it to `tests/layout.spec.js`. For service-worker changes, test once with a clean site cache and once upgrading from the previous release.
 
 Camera games (`motion/`): keep every game playable by touch, keep the camera off whenever no camera round is being played, and try changes in front of a real webcam (and with `?motion-debug=1`). To update MediaPipe, follow `assets/vendor/mediapipe/VENDOR.md`; never overwrite a vendor file in place.
 

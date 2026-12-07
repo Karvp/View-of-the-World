@@ -665,15 +665,21 @@ header('Cache-Control: no-cache, max-age=0, must-revalidate');
                 <input type="checkbox" id="narrationSetting">
                 <span><strong>Tự đọc hướng dẫn</strong><small>Dùng giọng đọc có sẵn trên thiết bị.</small></span>
               </label>
-              <label class="select-row" for="voiceSetting">
-                <span><strong>Giọng đọc</strong><small>Chỉ dùng giọng tiếng Việt có trên thiết bị. “Tự động” chọn giọng tốt nhất, ưu tiên giọng dùng được khi không có mạng.</small></span>
-                <select id="voiceSetting">
-                  <option value="">Tự động</option>
-                </select>
-              </label>
-              <div class="voice-test-row">
-                <p class="setting-note" id="voiceStatus" role="status">Đang tìm giọng đọc tiếng Việt trên thiết bị…</p>
-                <button class="quiet-button support-icon-button" type="button" id="testVoiceBtn"><svg class="ui-icon ui-icon--button" aria-hidden="true" focusable="false"><use href="#ui-volume"></use></svg><span>Nghe thử</span></button>
+            </fieldset>
+
+            <fieldset class="settings-card settings-card--voice">
+              <legend>Giọng đọc</legend>
+              <div class="voice-main">
+                <label class="select-row" for="voiceSetting">
+                  <span><strong>Chọn giọng</strong><small>Chỉ dùng giọng tiếng Việt có trên thiết bị. “Tự động” chọn giọng tốt nhất, ưu tiên giọng dùng được khi không có mạng.</small></span>
+                  <select id="voiceSetting">
+                    <option value="">Tự động</option>
+                  </select>
+                </label>
+                <div class="voice-test-row">
+                  <p class="setting-note" id="voiceStatus" role="status">Đang tìm giọng đọc tiếng Việt trên thiết bị…</p>
+                  <button class="quiet-button support-icon-button" type="button" id="testVoiceBtn"><svg class="ui-icon ui-icon--button" aria-hidden="true" focusable="false"><use href="#ui-volume"></use></svg><span>Nghe thử</span></button>
+                </div>
               </div>
               <div class="voice-install-help" id="voiceInstallHelp" hidden>
                 <strong>Cách thêm giọng tiếng Việt (tên mục theo menu tiếng Anh):</strong>
@@ -784,11 +790,13 @@ header('Cache-Control: no-cache, max-age=0, must-revalidate');
                 <input type="checkbox" id="cameraGamesSetting">
                 <span><strong>Bật trò chơi vận động bằng camera</strong><small>Thêm “Chạm bong bóng” và “Giơ tay chọn”. Camera chỉ bật khi bắt đầu chơi và luôn hiện hình xem trước. Hình ảnh được xử lý ngay trên thiết bị, không lưu và không gửi đi. Tắt sẽ xóa dữ liệu camera đã tải.</small></span>
               </label>
-              <div class="camera-data-row">
-                <p class="setting-note" id="cameraDataStatus" role="status"></p>
-                <button class="quiet-button" type="button" id="cameraDataRetryBtn" hidden>Tải về</button>
+              <div class="camera-data">
+                <div class="camera-data-row">
+                  <p class="setting-note" id="cameraDataStatus" role="status"></p>
+                  <button class="quiet-button" type="button" id="cameraDataRetryBtn" hidden>Tải về</button>
+                </div>
+                <progress class="camera-data-progress" id="cameraDataProgress" max="1" value="0" hidden></progress>
               </div>
-              <progress class="camera-data-progress" id="cameraDataProgress" max="1" value="0" hidden></progress>
             </fieldset>
 
             <fieldset class="settings-card settings-card--adult-lock">

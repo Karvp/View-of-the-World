@@ -2547,6 +2547,13 @@
     els.previewBtn.hidden = !preview;
     els.easierBtn.hidden = !easier;
     els.skipRoundBtn.hidden = !skip;
+    // The CSS lays the visible buttons out evenly: one row when there is
+    // room, otherwise pairs with an odd last button across the whole row.
+    const bar = els.skipRoundBtn.parentElement;
+    const visible = [...bar.children].filter((button) => !button.hidden);
+    bar.dataset.count = String(visible.length);
+    bar.style.setProperty("--support-count", String(Math.max(1, visible.length)));
+    [...bar.children].forEach((button) => button.classList.toggle("is-last-visible", button === visible.at(-1)));
   }
 
   function renderCheckinFeelings() {
@@ -2746,7 +2753,17 @@
     }).join("") : `<div class="recent-item"><div><strong>Chưa có buổi chơi</strong><p>Khi trẻ hoàn thành một hoạt động, thông tin tóm tắt sẽ xuất hiện ở đây.</p></div></div>`;
   }
 
+  // Which home cards are visible depends on settings (advanced activities,
+  // camera games); mark the last one when their number is odd (see CSS).
+  function updateHomeGridBalance() {
+    const cards = [...document.querySelectorAll(".child-activity-grid > .activity-card")];
+    cards.forEach((card) => card.classList.remove("is-odd-last"));
+    const visible = cards.filter((card) => !card.hidden && getComputedStyle(card).display !== "none");
+    if (visible.length % 2 === 1) visible.at(-1).classList.add("is-odd-last");
+  }
+
   function updateHome() {
+    updateHomeGridBalance();
     const total = progress.sessions.length;
     const stage = total === 0 ? 0 : total < 2 ? 1 : total < 4 ? 2 : 3;
     const labels = ["Mới bắt đầu", "Đã nảy mầm", "Đang xanh lên", "Đang nở hoa"];
@@ -2884,6 +2901,7 @@
     html.dataset.support = preferences.supportLevel || "high";
     html.dataset.advanced = preferences.showAdvancedActivities ? "show" : "hide";
     html.dataset.cameraGames = preferences.cameraGames ? "on" : "off";
+    updateHomeGridBalance();
     html.style.setProperty("--font-scale", preferences.textSize);
 
     if (els.visualModeChip) els.visualModeChip.innerHTML = `${iconMarkup("eye", "ui-icon status-chip-icon")} ${preferences.visualMode === "calm" ? "Dịu" : "Tươi"}`;

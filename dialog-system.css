@@ -488,3 +488,101 @@ html[data-tts="none"] #playScreen:not([data-recorded-voice]) #readInstructionBtn
     align-items: stretch;
   }
 }
+
+/* Settings layout. Cards whose height depends on the device (voice help,
+   camera download state) or that would sit alone in a row use the full
+   width, so no short card is left beside a tall one. */
+.settings-card--voice,
+.settings-card--camera-games,
+.settings-card--adult-lock {
+  grid-column: 1 / -1;
+}
+
+/* Notes inside cards match the other small helper text. */
+.settings-card .setting-note {
+  font-size: .84rem;
+  line-height: 1.5;
+}
+
+@media (min-width: 761px) {
+  /* Install steps beside the voice choice instead of below it. */
+  .settings-card--voice:has(.voice-install-help:not([hidden])) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 24px;
+    align-items: start;
+  }
+
+  .settings-card--voice .voice-install-help {
+    margin-top: 10px;
+  }
+
+  /* Toggle on the left, download state on the right. */
+  .settings-card--camera-games {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    column-gap: 24px;
+    align-items: center;
+  }
+}
+
+/* Play support buttons ("Xem mẫu", "Dễ hơn", "Chỉ giúp", "Xong phần này").
+   2–4 of them are visible depending on the activity. setPlaySupports() sets
+   --support-count and data-count, so wide screens show them in one even row
+   and narrow screens in pairs, with an odd last button across the row
+   instead of a lone half-width button. */
+html[data-audience="preschool"] .support-actions {
+  grid-template-columns: repeat(var(--support-count, 2), minmax(0, 1fr));
+}
+
+@media (max-width: 760px) {
+  .support-actions,
+  html[data-audience="preschool"] .support-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .support-actions > button {
+    width: 100%;
+  }
+
+  .support-actions[data-count="1"] > .is-last-visible,
+  .support-actions[data-count="3"] > .is-last-visible {
+    grid-column: 1 / -1;
+  }
+}
+
+/* General mode on wider screens: the support buttons stay on one line next
+   to the help text instead of wrapping one button onto its own line. */
+@media (min-width: 761px) {
+  html:not([data-audience="preschool"]) .support-actions {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: max-content;
+    flex-shrink: 0;
+  }
+}
+
+/* Adult menu: 2 columns (4 places), "Khóa lại ngay" across the last row.
+   Three columns left one button alone and wrapped labels to 3–4 lines. */
+@media (min-width: 641px) {
+  .adult-menu {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .adult-menu .adult-menu-lock {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Child home: with an odd number of visible games, the last one is centred
+   at the same width instead of sitting alone on the left (two-column
+   layouts only). updateHomeGridBalance() marks it. */
+@media (min-width: 761px) {
+  .child-activity-grid > .is-odd-last {
+    grid-column: 1 / -1;
+    width: calc((100% - 12px) / 2);
+    justify-self: center;
+  }
+}

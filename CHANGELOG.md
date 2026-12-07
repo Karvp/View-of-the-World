@@ -12,6 +12,13 @@
   - The adult catalog lists both games with a "Vận động" filter; while camera games are off it says how to turn them on.
   - Security headers: script-src adds 'wasm-unsafe-eval' (WebAssembly only, not eval); new Permissions-Policy (camera and microphone for this site only).
   - Tests: tests/a6-camera.spec.js (fake camera and hands), tests/a6-mediapipe.spec.js (real hand tracker, offline start), vendor checksum checks.
+- Layout (all screen sizes):
+  - Play support buttons ("Xem mẫu", "Dễ hơn", "Chỉ giúp", "Xong phần này") are laid out by how many are shown: one even row on wider screens, pairs on phones with an odd last button across the row. Previously "Xong phần này" could sit alone under two buttons.
+  - Settings: "Giọng đọc" has its own card (install steps beside the voice choice on wide screens); camera games and adult lock use full-width cards. No more short cards beside tall ones.
+  - Adult menu: 2 columns, "Khóa lại ngay" across the bottom (was 3 columns with one button alone and labels wrapping to 4 lines).
+  - Child home: with an odd number of games (advanced activities or camera games on), the last card is centred.
+  - "Giơ tay chọn": the camera preview is as wide as the two choices.
+  - New tests/layout.spec.js checks button and card groups for a lone last item on phone, tablet and desktop sizes, in both modes.
 - A2: install steps for Vietnamese voices use the English menu names; Windows names Settings → Time & language → Speech → Add voices, and all steps say to close the browser fully before reopening the app.
 
 - A2 (Layer 1): the app reads aloud only with a Vietnamese voice. It picks one explicitly (exact vi-VN first, then voices that work offline) instead of letting the browser fall back to the system voice, which often read Vietnamese with English pronunciation.

@@ -58,9 +58,10 @@ python3 tests/test_php_http.py             # needs PHP CLI
 npm ci                                     # first time only
 npx playwright install chromium            # first time only
 npm test                                   # browser tests (Playwright, Chromium)
+PORT=4180 npm test                         # if port 4173 is already used (e.g. by npm run serve:test)
 ```
 
-`npm test` starts its own test server. Service-worker tests are tagged `@sw` and run one at a time. Camera-game tests replace the camera and MediaPipe with fakes (`tests/support/motion.js`); `tests/a6-mediapipe.spec.js` runs the real hand tracker on Chromium's fake camera. To replay a failed test step by step: `npx playwright show-trace test-results/<folder>/trace.zip`.
+`npm test` starts its own test server. Service-worker tests are tagged `@sw` and run one at a time. Camera-game tests replace the camera and MediaPipe with fakes (`tests/support/motion.js`); `tests/a6-mediapipe.spec.js` runs the real hand tracker on Chromium's fake camera. `tests/layout.spec.js` checks on phone, tablet and desktop sizes that no group of buttons or cards ends with a lone, off-centre item. To replay a failed test step by step: `npx playwright show-trace test-results/<folder>/trace.zip`.
 
 ## Project layout
 
