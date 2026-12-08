@@ -26,9 +26,15 @@ header(
     "form-action 'self'; frame-ancestors 'none'"
 );
 header('Cache-Control: no-cache, max-age=0, must-revalidate');
+// Release version, read from sw.js (the one place it is bumped). Script and
+// style URLs carry it (?v=...), so the service worker never answers this page
+// with files from another release (see sw.js).
+$appVersion = preg_match('/const VERSION = "([0-9]+(?:\\.[0-9]+)+)";/', (string) file_get_contents(__DIR__ . '/sw.js'), $versionMatch) === 1
+    ? $versionMatch[1]
+    : 'dev';
 ?>
 <!doctype html>
-<html lang="vi" data-theme="calm" data-contrast="normal" data-motion="reduced" data-targets="large">
+<html lang="vi" data-app-version="<?= $appVersion ?>" data-theme="calm" data-contrast="normal" data-motion="reduced" data-targets="large">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -37,12 +43,12 @@ header('Cache-Control: no-cache, max-age=0, must-revalidate');
   <title>Góc nhìn quanh em</title>
   <link rel="manifest" href="manifest.php">
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="design-system.css">
-  <link rel="stylesheet" href="ui-polish.css">
-  <link rel="stylesheet" href="dialog-system.css">
-  <link rel="stylesheet" href="qa-polish.css">
-  <link rel="stylesheet" href="motion.css">
+  <link rel="stylesheet" href="style.css?v=<?= $appVersion ?>">
+  <link rel="stylesheet" href="design-system.css?v=<?= $appVersion ?>">
+  <link rel="stylesheet" href="ui-polish.css?v=<?= $appVersion ?>">
+  <link rel="stylesheet" href="dialog-system.css?v=<?= $appVersion ?>">
+  <link rel="stylesheet" href="qa-polish.css?v=<?= $appVersion ?>">
+  <link rel="stylesheet" href="motion.css?v=<?= $appVersion ?>">
 </head>
 <body>
   <svg class="ui-symbol-sprite" aria-hidden="true" focusable="false">
@@ -976,6 +982,6 @@ header('Cache-Control: no-cache, max-age=0, must-revalidate');
   </div>
 
   <noscript><div class="noscript-message">Trò chơi cần JavaScript để hoạt động.</div></noscript>
-  <script src="app.js" defer></script>
+  <script src="app.js?v=<?= $appVersion ?>" defer></script>
 </body>
 </html>

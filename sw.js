@@ -12,6 +12,9 @@ const MOTION_CACHE_PREFIX = "votw-motion-";
 const VENDOR_PATH = "/assets/vendor/";
 // On a slow connection, answer from the cache after this long.
 const NETWORK_TIMEOUT_MS = 4000;
+// Scripts and styles are requested with the release version (?v=VERSION,
+// set by index.php), so a cached copy is only used for the same release.
+const VERSIONED_CODE = /\.(?:js|css)$/;
 
 const APP_SHELL = [
   "./index.php",
@@ -33,13 +36,17 @@ self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
     // "reload" skips the HTTP cache so the new version is really fetched.
-    await cache.addAll(APP_SHELL.map((url) => new Request(url, { cache: "reload" })));
+    await cache.addAll(APP_SHELL.map((url) => new Request(withVersion(url), { cache: "reload" })));
     // Upgrading from v3.2: that page has no update banner, so take over
     // straight away. Otherwise wait until the page asks (SKIP_WAITING).
     const keys = await caches.keys();
     if (keys.some((key) => key.startsWith(LEGACY_CACHE_PREFIX))) await self.skipWaiting();
   })());
 });
+
+function withVersion(url) {
+  return VERSIONED_CODE.test(url) ? `${url}?v=${VERSION}` : url;
+}
 
 self.addEventListener("message", (event) => {
   if (event.data?.type === "SKIP_WAITING") self.skipWaiting();
@@ -70,11 +77,33 @@ self.addEventListener("fetch", (event) => {
   }
 
   // Page, scripts, styles and manifest come from the network first so a new
-  // release is used on the next load and HTML and JS always match.
+  // release is used on the next load. A page that had to be answered from
+  // the cache also gets its scripts and styles from the cache, so it never
+  // runs with files from a newer release.
   // Images can be slightly stale: answer from the cache, refresh in the background.
   const isCode = request.mode === "navigate" || /\.(?:php|js|css|webmanifest)$/.test(url.pathname) || url.pathname.endsWith("/");
+  if (isCode && pagesFromCache.has(event.clientId) && url.searchParams.has("v")) {
+    event.respondWith(sameReleaseFromCache(event));
+    return;
+  }
   event.respondWith(isCode ? networkFirst(event) : staleWhileRevalidate(event));
 });
+
+// Pages (client ids) answered from the cache. A few at most; the oldest are
+// dropped. If the worker restarts, the set is empty and the normal
+// network-first rule applies.
+const pagesFromCache = new Set();
+
+function rememberPageFromCache(clientId) {
+  if (!clientId) return;
+  pagesFromCache.add(clientId);
+  if (pagesFromCache.size > 20) pagesFromCache.delete(pagesFromCache.values().next().value);
+}
+
+async function sameReleaseFromCache(event) {
+  // Exact URL, version included: the file of the page's own release.
+  return (await caches.match(event.request)) || fetch(event.request);
+}
 
 async function putInCache(request, response) {
   if (!response || response.status !== 200 || response.type !== "basic") return;
@@ -82,9 +111,14 @@ async function putInCache(request, response) {
   await cache.put(request, response);
 }
 
-async function cachedFallback(request) {
-  return (await caches.match(request, { ignoreSearch: request.mode === "navigate" }))
+// Only a navigation ignores the query (index.php?motion-debug=1 is the same
+// page). Scripts and styles match with their ?v=, i.e. only the same release.
+async function cachedFallback(event) {
+  const { request } = event;
+  const cached = (await caches.match(request, { ignoreSearch: request.mode === "navigate" }))
     || (request.mode === "navigate" ? await caches.match("./index.php") : undefined);
+  if (cached && request.mode === "navigate") rememberPageFromCache(event.resultingClientId);
+  return cached;
 }
 
 async function networkFirst(event) {
@@ -100,10 +134,10 @@ async function networkFirst(event) {
   try {
     const result = await Promise.race([network, timeout]);
     if (result !== "timeout") return result;
-    const cached = await cachedFallback(request);
+    const cached = await cachedFallback(event);
     return cached || await network;
   } catch (error) {
-    const cached = await cachedFallback(request);
+    const cached = await cachedFallback(event);
     if (cached) return cached;
     throw error;
   } finally {

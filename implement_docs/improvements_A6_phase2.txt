@@ -24,6 +24,14 @@ STATUS (2026-12-06)
     - commit (adds ~23 MB under assets/vendor/mediapipe/) and push;
     - when released: CHANGELOG heading "Unreleased (3.3.0 ...)" ->
       "3.3.0 — <date>".
+  Review fixes (2026-12-08):
+    - stop() during model loading turns the camera off at once (camera and
+      model are handled as each finishes, not after both);
+    - new stage state "camera" (camera on, model loading): preview and
+      badge already visible;
+    - scripts/styles versioned (?v=) so the service worker never mixes
+      releases. 3 + 2 new tests (a6-camera, section-b B7), each checked to
+      fail without its fix.
   Next: Phase 2b (air tracing), after the webcam feedback.
 
 =====================================================================================
@@ -62,7 +70,8 @@ STATUS (2026-12-06)
     the play screen is shown, no dialog is open (pause, break reminder,
     communication board, confirmations: all through syncModalState), and
     the app is visible. Off between parts, on leaving, on pagehide.
-    While on: mirrored preview + "Camera đang bật" badge.
+    While on: mirrored preview + "Camera đang bật" badge, from the moment
+    the camera opens (also while the model is still loading).
   Errors (denied / no camera / unsupported / files missing): a message for
     the adult, the instruction switches to the touch version, no new camera
     request until the next part.

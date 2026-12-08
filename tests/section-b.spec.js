@@ -359,6 +359,31 @@ test.describe("B7 service worker updates", { tag: "@sw" }, () => {
     await expect(page.locator("#appUpdateBanner")).toBeVisible();
   });
 
+  // Review 2026-12-08: on a slow connection the page and its scripts must
+  // come from the same release (the server's build label marks both).
+  test("a new page never runs with the previous release's scripts", async ({ page }) => {
+    test.setTimeout(60_000);
+    await openControlledPage(page);
+    await expect.poll(() => page.evaluate(() => window.__testBuild)).toBe("v1");
+
+    // New release; the page arrives quickly, scripts and styles are slow.
+    await page.request.get("/__test__/build?v=v2&slow=code");
+    await page.reload({ timeout: 30_000 });
+    await expect(page.locator('meta[name="test-build"]')).toHaveAttribute("content", "v2");
+    await expect.poll(() => page.evaluate(() => window.__testBuild), { timeout: 20_000 }).toBe("v2");
+  });
+
+  test("a page answered from the cache runs with its own release's scripts", async ({ page }) => {
+    test.setTimeout(60_000);
+    await openControlledPage(page);
+
+    // New release; now the page itself is slow, so the cached v1 page is shown.
+    await page.request.get("/__test__/build?v=v2&slow=page");
+    await page.reload({ timeout: 30_000 });
+    await expect(page.locator('meta[name="test-build"]')).toHaveAttribute("content", "v1");
+    await expect.poll(() => page.evaluate(() => window.__testBuild)).toBe("v1");
+  });
+
   test("guard: the app still opens offline", async ({ page, context }) => {
     await openControlledPage(page);
     await context.setOffline(true);

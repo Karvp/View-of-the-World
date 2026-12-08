@@ -92,6 +92,8 @@
    *   stop()  turns the camera off (safe to call at any time)
    *   stats() { fps, delegate }
    * onHands(hands, { aspect }) is called for every analysed frame.
+   * onState(state): "starting", then "camera" (camera on, model still
+   * loading; skipped if the model was ready first), then "tracking".
    */
   M.startTracking = function startTracking({ video, paths, fps = 15, onHands, onState }) {
     let stopped = false;
@@ -146,29 +148,36 @@
     controller.ready = (async () => {
       onState?.("starting");
       // Camera and model start together; the model is cached after first use.
-      const [cameraResult, trackerResult] = await Promise.allSettled([
-        M.openCamera(video),
-        getTracker(paths)
-      ]);
-      // If only one of them worked, the camera must not stay on.
-      if (cameraResult.status === "rejected" || trackerResult.status === "rejected") {
-        if (cameraResult.status === "fulfilled") cameraResult.value.stop();
-        throw cameraResult.status === "rejected" ? cameraResult.reason : trackerResult.reason;
+      // Each is handled as soon as it is ready, so stop() turns the camera
+      // off at once even while the model is still loading, and a failed
+      // model load does not keep the camera on.
+      const cameraOpened = M.openCamera(video).then((openedCamera) => {
+        if (stopped) {
+          openedCamera.stop();
+        } else {
+          camera = openedCamera;
+          if (!tracker) onState?.("camera");
+        }
+        return openedCamera;
+      });
+      const trackerLoaded = getTracker(paths).then((loadedTracker) => {
+        tracker = loadedTracker;
+        return loadedTracker;
+      });
+      try {
+        await Promise.all([cameraOpened, trackerLoaded]);
+      } catch (error) {
+        // Turns the camera off, or (if it is still opening) closes it as soon
+        // as it opens.
+        controller.stop();
+        throw error;
       }
-      const openedCamera = cameraResult.value;
-      camera = openedCamera;
-      tracker = trackerResult.value;
-      if (stopped) {
-        openedCamera.stop();
-        camera = null;
-        return controller;
-      }
+      if (stopped) return controller;
       onState?.("tracking");
       frame = requestAnimationFrame(tick);
       return controller;
     })();
-    // If the camera opened but the model failed, the camera must not stay on.
-    controller.ready.catch(() => controller.stop());
+    controller.ready.catch(() => {});
     return controller;
   };
 

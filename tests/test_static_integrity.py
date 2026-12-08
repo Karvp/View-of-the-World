@@ -24,7 +24,7 @@ class ProductionStaticIntegrity(unittest.TestCase):
 
     def test_local_runtime_scripts_and_css(self):
         php = (ROOT / "index.php").read_text(encoding="utf-8")
-        paths = re.findall(r"(?:src|href)=[\"']([^\"']+\.(?:js|css|svg))[\"']", php)
+        paths = re.findall(r"(?:src|href)=[\"']([^\"'?]+\.(?:js|css|svg))(?:\?[^\"']*)?[\"']", php)
         self.assertGreaterEqual(len(paths), 5)
         for rel in paths:
             if rel.startswith(("http:", "https:", "//")):
@@ -36,6 +36,19 @@ class ProductionStaticIntegrity(unittest.TestCase):
         php = (ROOT / "index.php").read_text(encoding="utf-8")
         for header in ["Content-Security-Policy", "X-Content-Type-Options", "X-Frame-Options"]:
             self.assertIn(header, php)
+
+    def test_scripts_and_styles_carry_the_release_version(self):
+        # Review 2026-12-08: the service worker only reuses a cached script or
+        # style for the same ?v=, so a page never mixes two releases.
+        php = (ROOT / "index.php").read_text(encoding="utf-8")
+        self.assertIn("file_get_contents(__DIR__ . '/sw.js')", php)
+        local = re.findall(r"(?:<script[^>]*src|<link[^>]*rel=\"stylesheet\"[^>]*href)=\"([^\"]+)\"", php)
+        self.assertGreaterEqual(len(local), 7)
+        for url in local:
+            with self.subTest(url=url):
+                self.assertTrue(url.endswith("?v=<?= $appVersion ?>"), url)
+        app = (ROOT / "app.js").read_text(encoding="utf-8")
+        self.assertIn("script.src = `${src}?v=", app)
 
     def test_service_worker_version_matches_changelog(self):
         # B7: forgetting to bump VERSION in sw.js means users never get the

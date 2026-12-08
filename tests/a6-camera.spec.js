@@ -97,6 +97,38 @@ test.describe("A6 privacy: when the camera is on", () => {
   });
 });
 
+test.describe("A6 privacy: while the hand model is still loading", () => {
+  test.beforeEach(async ({ page }) => {
+    await fakeMotion(page, { slowModel: true });
+    await seedStorage(page, { preferences: CAMERA_ON });
+    await openApp(page);
+    await startMotionGame(page, "bubbles");
+    await expectCameraOn(page, true);
+  });
+
+  test("the camera preview and badge show as soon as the camera is on", async ({ page }) => {
+    await expect(page.locator(".motion-stage")).toHaveAttribute("data-motion-state", "camera");
+    await expect(page.locator(".motion-badge")).toBeVisible();
+    await expect(page.locator(".motion-video")).toHaveCSS("opacity", "0.55");
+    await page.evaluate(() => window.__finishModel(true));
+    await expect(page.locator(".motion-stage")).toHaveAttribute("data-motion-state", "tracking");
+  });
+
+  test("pausing turns the camera off at once, and it stays off when the model arrives", async ({ page }) => {
+    await page.locator("#pauseBtn").click();
+    await expectCameraOn(page, false);
+    await page.evaluate(() => window.__finishModel(true));
+    await page.waitForTimeout(300);
+    expect(await cameraState(page)).toMatchObject({ opens: 1, active: 0 });
+  });
+
+  test("a failed model load turns the camera off and falls back to touch", async ({ page }) => {
+    await page.evaluate(() => window.__finishModel(false));
+    await expectCameraOn(page, false);
+    await expect(page.locator(".motion-stage")).toHaveAttribute("data-motion-state", "error");
+  });
+});
+
 test.describe("A6 'Chạm bong bóng'", () => {
   test("a hand on a bubble pops it; popping them all finishes the part", async ({ page }) => {
     await fakeMotion(page);

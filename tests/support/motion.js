@@ -1,5 +1,6 @@
 // Fakes for the A6 camera games. motion/camera.js and motion/hand-tracker.js
-// are replaced (page.route) so tests need no camera and no MediaPipe:
+// are replaced (page.route, with or without the ?v= release version) so
+// tests need no camera and no MediaPipe:
 //   - the fake camera counts how often it is opened and stopped;
 //   - the fake tracker reports window.__hands on every frame.
 // motion/motion-input.js (loop, smoothing, dwell) stays real.
@@ -24,20 +25,29 @@ const FAKE_CAMERA = `
 const FAKE_TRACKER = `
 (() => {
   const M = (window.VotwMotion ||= {});
-  M.createHandTracker = async () => ({
-    delegate: "test",
-    detect: () => window.__hands || [],
-    close() {}
-  });
+  // With slowModel, loading waits for window.__finishModel(ok) — like the
+  // real ~23 MB model on a slow device.
+  M.createHandTracker = async () => {
+    if (window.__slowModel) {
+      const ok = await new Promise((resolve) => { window.__finishModel = resolve; });
+      if (!ok) throw Object.assign(new Error("fake model"), { code: "model" });
+    }
+    return {
+      delegate: "test",
+      detect: () => window.__hands || [],
+      close() {}
+    };
+  };
 })();`;
 
-async function fakeMotion(page, { cameraError = null } = {}) {
-  await page.addInitScript((error) => {
+async function fakeMotion(page, { cameraError = null, slowModel = false } = {}) {
+  await page.addInitScript(({ error, slow }) => {
     window.__camera = { opens: 0, stops: 0, active: 0, error };
     window.__hands = [];
-  }, cameraError);
-  await page.route("**/motion/camera.js", (route) => route.fulfill({ contentType: "text/javascript", body: FAKE_CAMERA }));
-  await page.route("**/motion/hand-tracker.js", (route) => route.fulfill({ contentType: "text/javascript", body: FAKE_TRACKER }));
+    window.__slowModel = slow;
+  }, { error: cameraError, slow: slowModel });
+  await page.route(/\/motion\/camera\.js(?:\?|$)/, (route) => route.fulfill({ contentType: "text/javascript", body: FAKE_CAMERA }));
+  await page.route(/\/motion\/hand-tracker\.js(?:\?|$)/, (route) => route.fulfill({ contentType: "text/javascript", body: FAKE_TRACKER }));
 }
 
 /** One hand with all 21 landmarks at (x, y), mirrored camera coordinates 0..1. */

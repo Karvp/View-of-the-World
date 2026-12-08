@@ -39,6 +39,9 @@ html:not([data-camera-games="on"]) .motion-activity {
   transition: opacity .3s ease;
 }
 
+/* "camera": camera on, hand model still loading. The preview and badge
+   follow the real camera state, not only the tracking state. */
+.motion-stage[data-motion-state="camera"] .motion-video,
 .motion-stage[data-motion-state="tracking"] .motion-video {
   opacity: .55;
 }
@@ -92,6 +95,7 @@ html:not([data-camera-games="on"]) .motion-activity {
   font-weight: 700;
 }
 
+.motion-stage[data-motion-state="camera"] .motion-badge,
 .motion-stage[data-motion-state="tracking"] .motion-badge {
   display: inline-flex;
 }

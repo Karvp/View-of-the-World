@@ -12,6 +12,11 @@
   - The adult catalog lists both games with a "Vận động" filter; while camera games are off it says how to turn them on.
   - Security headers: script-src adds 'wasm-unsafe-eval' (WebAssembly only, not eval); new Permissions-Policy (camera and microphone for this site only).
   - Tests: tests/a6-camera.spec.js (fake camera and hands), tests/a6-mediapipe.spec.js (real hand tracker, offline start), vendor checksum checks.
+- Review fixes (2026-12-08):
+  - Camera games: the camera now turns off at once when play stops while the hand model is still loading (before, it stayed on until loading finished). A failed model load also closes the camera as soon as it opens.
+  - Camera games: the preview and "Camera đang bật" badge show as soon as the camera is on, also while the hand model is still loading ("Đang chuẩn bị nhận diện bàn tay…").
+  - Updates: script and style URLs carry the release version (?v=, read by index.php from VERSION in sw.js). On a slow connection the service worker never answers a new page with the previous release's scripts or styles, and a page it had to answer from its cache gets the scripts and styles of that same release.
+  - Tests for each case, checked to fail without the fix; the test server can simulate a new release with a slow page or slow scripts.
 - Layout (all screen sizes):
   - Play support buttons ("Xem mẫu", "Dễ hơn", "Chỉ giúp", "Xong phần này") are laid out by how many are shown: one even row on wider screens, pairs on phones with an odd last button across the row. Previously "Xong phần này" could sit alone under two buttons.
   - Settings: "Giọng đọc" has its own card (install steps beside the voice choice on wide screens); camera games and adult lock use full-width cards. No more short cards beside tall ones.

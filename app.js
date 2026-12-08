@@ -3072,7 +3072,8 @@
     if (!motionScriptsPromise) {
       motionScriptsPromise = MOTION_ASSETS.scripts.reduce((chain, src) => chain.then(() => new Promise((resolve, reject) => {
         const script = document.createElement("script");
-        script.src = src;
+        // Same release version as the page's own scripts (see index.php).
+        script.src = `${src}?v=${encodeURIComponent(document.documentElement.dataset.appVersion || "dev")}`;
         script.addEventListener("load", () => resolve(), { once: true });
         script.addEventListener("error", () => reject(Object.assign(new Error(`load ${src}`), { code: "model" })), { once: true });
         document.head.appendChild(script);
@@ -3131,7 +3132,10 @@
         video,
         paths: MOTION_ASSETS.paths,
         fps: MOTION_FPS,
-        onHands: (hands, info) => { if (token === motionRun.token) onMotionHands(hands, info); }
+        onHands: (hands, info) => { if (token === motionRun.token) onMotionHands(hands, info); },
+        // The camera can be on while the model is still loading: show the
+        // preview and the "Camera đang bật" badge from that moment on.
+        onState: (state) => { if (state === "camera" && token === motionRun.token) setMotionStageState(stage, "camera"); }
       });
       motionRun.controller = controller;
       await controller.ready;
@@ -3164,7 +3168,7 @@
       if (status) status.textContent = `${MOTION_ERROR_TEXT[code] || MOTION_ERROR_TEXT.failed} Con vẫn có thể chạm để chơi.`;
       if (session && isMotionActivity(session.type)) els.gameInstruction.textContent = ACTIVITY_META[session.type].touchInstruction;
     } else if (status) {
-      status.textContent = state === "starting" ? "Đang bật camera…" : "";
+      status.textContent = state === "starting" ? "Đang bật camera…" : (state === "camera" ? "Đang chuẩn bị nhận diện bàn tay…" : "");
     }
     if (state !== "tracking") stage.querySelector(".motion-hands")?.replaceChildren();
   }
