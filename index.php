@@ -32,6 +32,9 @@ header('Cache-Control: no-cache, max-age=0, must-revalidate');
 $appVersion = preg_match('/const VERSION = "([0-9]+(?:\\.[0-9]+)+)";/', (string) file_get_contents(__DIR__ . '/sw.js'), $versionMatch) === 1
     ? $versionMatch[1]
     : 'dev';
+// The service worker only installs a release if the page it caches is the
+// same release (a deploy may still be uploading).
+header('X-App-Version: ' . $appVersion);
 ?>
 <!doctype html>
 <html lang="vi" data-app-version="<?= $appVersion ?>" data-theme="calm" data-contrast="normal" data-motion="reduced" data-targets="large">

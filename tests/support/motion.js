@@ -40,13 +40,58 @@ const FAKE_TRACKER = `
   };
 })();`;
 
-async function fakeMotion(page, { cameraError = null, slowModel = false } = {}) {
+// realCamera: keep the real motion/camera.js and fake the device instead.
+// navigator.mediaDevices.getUserMedia returns canvas streams, and the test
+// decides when getUserMedia and video.play() finish:
+//   window.__device.holdOpen / holdPlay = true  -> calls wait
+//   window.__device.finishOpen(i) / finishPlay(i) -> call i finishes
+//   window.__device.liveStreams() -> streams whose camera is still on
+const FAKE_DEVICE = () => {
+  const device = { holdOpen: false, holdPlay: false, opens: [], plays: [], streams: [] };
+  window.__device = device;
+  const live = (stream) => stream.getVideoTracks().some((track) => track.readyState === "live");
+  device.liveStreams = () => device.streams.filter(live).length;
+  device.finishOpen = (index) => { device.opens[index](); };
+  device.finishPlay = (index) => { device.plays[index](); };
+  function makeStream() {
+    const canvas = document.createElement("canvas");
+    canvas.width = 64;
+    canvas.height = 48;
+    const context = canvas.getContext("2d");
+    const paint = () => { context.fillStyle = "#4a7"; context.fillRect(0, 0, 64, 48); };
+    paint();
+    setInterval(paint, 100);
+    const stream = canvas.captureStream(10);
+    device.streams.push(stream);
+    return stream;
+  }
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
+    getUserMedia: () => new Promise((resolve) => {
+      const open = () => resolve(makeStream());
+      if (device.holdOpen) device.opens.push(open);
+      else open();
+    })
+  } });
+  const play = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function heldPlay() {
+    if (!device.holdPlay) return play.call(this);
+    return new Promise((resolve, reject) => {
+      device.plays.push(() => play.call(this).then(resolve, reject));
+    });
+  };
+};
+
+async function fakeMotion(page, { cameraError = null, slowModel = false, realCamera = false } = {}) {
   await page.addInitScript(({ error, slow }) => {
     window.__camera = { opens: 0, stops: 0, active: 0, error };
     window.__hands = [];
     window.__slowModel = slow;
   }, { error: cameraError, slow: slowModel });
-  await page.route(/\/motion\/camera\.js(?:\?|$)/, (route) => route.fulfill({ contentType: "text/javascript", body: FAKE_CAMERA }));
+  if (realCamera) {
+    await page.addInitScript(FAKE_DEVICE);
+  } else {
+    await page.route(/\/motion\/camera\.js(?:\?|$)/, (route) => route.fulfill({ contentType: "text/javascript", body: FAKE_CAMERA }));
+  }
   await page.route(/\/motion\/hand-tracker\.js(?:\?|$)/, (route) => route.fulfill({ contentType: "text/javascript", body: FAKE_TRACKER }));
 }
 

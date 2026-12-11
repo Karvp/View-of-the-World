@@ -17,14 +17,24 @@
     return Object.assign(new Error(`camera: ${name || error?.message || "failed"}`), { code });
   }
 
+  function cancelled() {
+    return Object.assign(new Error("camera: cancelled"), { code: "cancelled" });
+  }
+
   /**
    * Starts the front camera in the given <video>.
    * Returns { stop(), isReady(), aspect() }.
+   * signal (AbortSignal): aborting turns the camera off at once, also while
+   * it is still opening or while video.play() is pending; openCamera then
+   * rejects with code "cancelled".
+   * The video is only cleared if it still shows this call's stream, so an
+   * older call can never blank a newer one's preview (quick pause/resume).
    */
-  M.openCamera = async function openCamera(video) {
+  M.openCamera = async function openCamera(video, { signal } = {}) {
     if (!navigator.mediaDevices?.getUserMedia) {
       throw Object.assign(new Error("camera: unsupported"), { code: "unsupported" });
     }
+    if (signal?.aborted) throw cancelled();
     let stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
@@ -40,28 +50,37 @@
       throw cameraError(error);
     }
 
+    let stopped = false;
+    const stop = () => {
+      if (stopped) return;
+      stopped = true;
+      signal?.removeEventListener("abort", stop);
+      stream.getTracks().forEach((track) => track.stop());
+      if (video.srcObject === stream) video.srcObject = null;
+    };
+    // Stopped while getUserMedia was pending: never show this stream.
+    if (signal?.aborted) {
+      stop();
+      throw cancelled();
+    }
+    signal?.addEventListener("abort", stop, { once: true });
+
     // iOS Safari only plays inline, muted video without a user gesture.
     video.muted = true;
     video.playsInline = true;
     video.setAttribute("playsinline", "");
     video.srcObject = stream;
-    let stopped = false;
-    const stop = () => {
-      if (stopped) return;
-      stopped = true;
-      stream.getTracks().forEach((track) => track.stop());
-      video.srcObject = null;
-    };
     try {
       await video.play();
     } catch (error) {
       stop();
-      throw cameraError(error);
+      throw stopped && signal?.aborted ? cancelled() : cameraError(error);
     }
+    if (stopped) throw cancelled();
 
     return {
       stop,
-      isReady: () => !stopped && video.readyState >= 2 && video.videoWidth > 0,
+      isReady: () => !stopped && video.srcObject === stream && video.readyState >= 2 && video.videoWidth > 0,
       aspect: () => (video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 4 / 3)
     };
   };

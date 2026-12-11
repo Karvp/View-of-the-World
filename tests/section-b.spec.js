@@ -384,6 +384,33 @@ test.describe("B7 service worker updates", { tag: "@sw" }, () => {
     await expect.poll(() => page.evaluate(() => window.__testBuild)).toBe("v1");
   });
 
+  test("an interrupted update, then an offline reload, shows the previous release complete", async ({ page, context }) => {
+    test.setTimeout(60_000);
+    await openControlledPage(page);
+
+    // A new release is deployed, but one of its files can't be downloaded,
+    // so the new service worker never finishes installing.
+    await page.request.get("/__test__/build?v=v2&fail=motion.css");
+    await page.reload();
+    await expect(page.locator('meta[name="test-build"]')).toHaveAttribute("content", "v2");
+    await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration()).update().catch(() => {}); });
+    await expect.poll(() => page.evaluate(async () => {
+      const registration = await navigator.serviceWorker.getRegistration();
+      return !registration.installing && !registration.waiting;
+    })).toBe(true);
+
+    await context.setOffline(true);
+    await page.reload();
+    // The page, its script and every style come from the v1 release.
+    await expect(page.locator('meta[name="test-build"]')).toHaveAttribute("content", "v1");
+    await expect.poll(() => page.evaluate(() => window.__testBuild)).toBe("v1");
+    expect(await page.evaluate(() => [...document.querySelectorAll('link[rel="stylesheet"]')]
+      .map((link) => ({ href: link.getAttribute("href"), loaded: Boolean(link.sheet?.cssRules.length) }))
+      .filter((sheet) => !sheet.loaded))).toEqual([]);
+    await expect(page.locator("#homeTitle")).toBeVisible();
+    await context.setOffline(false);
+  });
+
   test("guard: the app still opens offline", async ({ page, context }) => {
     await openControlledPage(page);
     await context.setOffline(true);

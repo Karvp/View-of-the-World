@@ -105,12 +105,15 @@
     let previousHands = [];
     let tracker = null;
     const frameTimes = [];
+    // Aborted by stop(): turns the camera off even while it is still opening.
+    const opening = new AbortController();
 
     const controller = {
       stop() {
         if (stopped) return;
         stopped = true;
         if (frame) cancelAnimationFrame(frame);
+        opening.abort();
         camera?.stop();
         camera = null;
       },
@@ -151,7 +154,7 @@
       // Each is handled as soon as it is ready, so stop() turns the camera
       // off at once even while the model is still loading, and a failed
       // model load does not keep the camera on.
-      const cameraOpened = M.openCamera(video).then((openedCamera) => {
+      const cameraOpened = M.openCamera(video, { signal: opening.signal }).then((openedCamera) => {
         if (stopped) {
           openedCamera.stop();
         } else {

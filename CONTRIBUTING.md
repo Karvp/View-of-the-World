@@ -25,7 +25,7 @@ Also exercise the changed flow in a browser at desktop, tablet (portrait and lan
 
 Camera games (`motion/`): keep every game playable by touch, keep the camera off whenever no camera round is being played, and try changes in front of a real webcam (and with `?motion-debug=1`). To update MediaPipe, follow `assets/vendor/mediapipe/VENDOR.md`; never overwrite a vendor file in place.
 
-When preparing a release, bump `VERSION` in `sw.js` and add the matching heading at the top of `CHANGELOG.md`; CI checks that they match. `index.php` reads the same `VERSION` for the `?v=` on script and style URLs; new scripts or styles linked from `index.php` (or loaded by `app.js`) need that `?v=` too.
+When preparing a release, bump `VERSION` in `sw.js` and add the matching heading at the top of `CHANGELOG.md`; CI checks that they match. `index.php` reads the same `VERSION` for the `?v=` on script and style URLs; new scripts or styles linked from `index.php` (or loaded by `app.js`) need that `?v=` too. Installed apps get changed scripts and styles only with a new `VERSION`, so never deploy code changes without bumping it. During development, `npm run serve:test` treats every edit as a new version (useful when testing on a phone); with `php -S`, use DevTools → Application → Service workers → "Update on reload".
 
 ## Pull requests
 

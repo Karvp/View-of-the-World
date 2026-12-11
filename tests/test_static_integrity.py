@@ -42,6 +42,8 @@ class ProductionStaticIntegrity(unittest.TestCase):
         # style for the same ?v=, so a page never mixes two releases.
         php = (ROOT / "index.php").read_text(encoding="utf-8")
         self.assertIn("file_get_contents(__DIR__ . '/sw.js')", php)
+        # The service worker refuses to install a release whose page is another release.
+        self.assertIn("header('X-App-Version: ' . $appVersion);", php)
         local = re.findall(r"(?:<script[^>]*src|<link[^>]*rel=\"stylesheet\"[^>]*href)=\"([^\"]+)\"", php)
         self.assertGreaterEqual(len(local), 7)
         for url in local:

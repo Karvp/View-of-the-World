@@ -10,7 +10,12 @@
 //   - app.js ends with window.__testBuild = "<label>", so a test can see
 //     which release's script runs;
 //   - slow=page delays index.php, slow=code delays .js/.css (not sw.js) by
-//     SLOW_MS, longer than the service worker's network timeout.
+//     SLOW_MS, longer than the service worker's network timeout;
+//   - fail=<path> answers 503 for that file (e.g. an update interrupted
+//     while the new service worker downloads its files).
+// The release version also changes whenever a script, style or index.php
+// changes, so a phone testing via this server gets every edit as an update
+// (in production, VERSION is bumped for every release).
 
 const http = require("node:http");
 const fs = require("node:fs");
@@ -43,11 +48,27 @@ const PERMISSIONS_POLICY = "camera=(self), microphone=(self), geolocation=()";
 
 let build = "v1";
 let slow = "";
+let fail = "";
 const SLOW_MS = 6000;
+
+const CODE_FILES = () => [
+  "index.php", "sw.js", "app.js",
+  ...fs.readdirSync(ROOT).filter((name) => name.endsWith(".css")),
+  ...fs.readdirSync(path.join(ROOT, "motion")).map((name) => `motion/${name}`)
+];
+
+function editStamp() {
+  let stamp = 0;
+  for (const file of CODE_FILES()) {
+    const stats = fs.statSync(path.join(ROOT, file));
+    stamp = (stamp * 31 + Math.floor(stats.mtimeMs) + stats.size) % 2147483647;
+  }
+  return stamp.toString(36);
+}
 
 function releaseVersion() {
   const source = fs.readFileSync(path.join(ROOT, "sw.js"), "utf8");
-  return `${source.match(/const VERSION = "([^"]+)";/)[1]}-${build}`;
+  return `${source.match(/const VERSION = "([^"]+)";/)[1]}-${build}-${editStamp()}`;
 }
 
 function renderIndex() {
@@ -67,6 +88,7 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/__test__/build") {
     build = url.searchParams.get("v") || build;
     slow = url.searchParams.get("slow") || "";
+    fail = url.searchParams.get("fail") || "";
     res.writeHead(200, { "Content-Type": "text/plain", "Cache-Control": "no-store" });
     res.end(build);
     return;
@@ -100,6 +122,12 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (fail && url.pathname === `/${fail}`) {
+    res.writeHead(503, { "Content-Type": "text/plain" });
+    res.end("Unavailable");
+    return;
+  }
+
   const isCode = /\.(?:js|css)$/.test(filePath);
   later(slow === "code" && isCode ? SLOW_MS : 0, () => {
     res.writeHead(200, {
@@ -117,6 +145,7 @@ const server = http.createServer((req, res) => {
 function serveIndex(res) {
   res.writeHead(200, {
     "Content-Type": "text/html; charset=UTF-8",
+    "X-App-Version": releaseVersion(),
     "Content-Security-Policy": CSP,
     "Permissions-Policy": PERMISSIONS_POLICY,
     "X-Content-Type-Options": "nosniff",

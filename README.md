@@ -99,7 +99,7 @@ Only the runtime files are needed on the server: `index.php`, `index.html`, `man
 
 The camera games need the server to send `.wasm` files (as `application/wasm` ideally; other types still work, a little slower) and the `Content-Security-Policy` and `Permissions-Policy` headers set in `index.php`. The MediaPipe files are downloaded to a device only after an adult turns camera games on.
 
-New releases reach users without clearing caches: the service worker loads the page, scripts and styles from the network first and falls back to its cache only when offline (or after 4 seconds on a slow connection). Script and style URLs carry the release version (`?v=`), so a page and its scripts always come from the same release. When a new version has been installed in the background, an open page shows "Có bản mới của ứng dụng. [Tải lại]", never during an activity.
+New releases reach users without clearing caches. The page comes from the network first, so a new release is used on the next load. Each release's page, scripts and styles are also kept as one complete offline copy, which the service worker builds in the background and switches to only when every file has arrived. Offline (or after 4 seconds on a slow connection), the app runs entirely from that copy, so files from two releases are never mixed. When a new version has been installed in the background, an open page shows "Có bản mới của ứng dụng. [Tải lại]", never during an activity.
 
 For every release, bump `VERSION` in `sw.js` (`index.php` reads it for the `?v=` URLs) and add a matching `## x.y.z` heading at the top of `CHANGELOG.md`. CI fails if they differ, because without a new `VERSION` installed apps keep the old service worker.
 

@@ -129,6 +129,85 @@ test.describe("A6 privacy: while the hand model is still loading", () => {
   });
 });
 
+// Review 2026-12-08: the real motion/camera.js, with a fake device whose
+// getUserMedia and video.play() finish when the test says so.
+test.describe("A6 privacy: stopping while the camera is still opening", () => {
+  test.beforeEach(async ({ page }) => {
+    await fakeMotion(page, { realCamera: true });
+    await seedStorage(page, { preferences: CAMERA_ON });
+    await openApp(page);
+  });
+
+  const liveStreams = (page) => page.evaluate(() => window.__device.liveStreams());
+  const pause = (page) => page.locator("#pauseBtn").click();
+  const resume = (page) => page.locator("#resumeBtn").click();
+
+  test("pausing while video.play() is pending turns the camera off at once", async ({ page }) => {
+    await page.evaluate(() => { window.__device.holdPlay = true; });
+    await startMotionGame(page, "bubbles");
+    await expect.poll(() => page.evaluate(() => window.__device.plays.length)).toBe(1);
+    expect(await liveStreams(page)).toBe(1);
+
+    await pause(page);
+    await expect.poll(() => liveStreams(page)).toBe(0);
+    // play() finishing later must not bring the camera back.
+    await page.evaluate(() => window.__device.finishPlay(0));
+    await page.waitForTimeout(300);
+    expect(await liveStreams(page)).toBe(0);
+    await expect(page.locator(".motion-video")).toHaveJSProperty("srcObject", null);
+  });
+
+  test("pausing while the camera permission is pending never shows the camera", async ({ page }) => {
+    await page.evaluate(() => { window.__device.holdOpen = true; });
+    await startMotionGame(page, "bubbles");
+    await expect.poll(() => page.evaluate(() => window.__device.opens.length)).toBe(1);
+    await pause(page);
+    await page.evaluate(() => window.__device.finishOpen(0));
+    await page.waitForTimeout(300);
+    expect(await liveStreams(page)).toBe(0);
+    await expect(page.locator(".motion-video")).toHaveJSProperty("srcObject", null);
+  });
+
+  test("a quick pause and resume keeps the new camera preview", async ({ page }) => {
+    await page.evaluate(() => { window.__device.holdPlay = true; });
+    await startMotionGame(page, "bubbles");
+    await expect.poll(() => page.evaluate(() => window.__device.plays.length)).toBe(1);
+
+    // Pause and resume before the first camera finished starting.
+    await pause(page);
+    await resume(page);
+    await expect.poll(() => page.evaluate(() => window.__device.plays.length)).toBe(2);
+    // The new camera starts first, then the old play() finishes.
+    await page.evaluate(() => window.__device.finishPlay(1));
+    await page.evaluate(() => window.__device.finishPlay(0));
+
+    await expect(page.locator(".motion-stage")).toHaveAttribute("data-motion-state", "tracking");
+    await page.waitForTimeout(300);
+    expect(await liveStreams(page)).toBe(1);
+    // The preview shows the live (second) stream.
+    expect(await page.evaluate(() => {
+      const video = document.querySelector(".motion-video");
+      return video.srcObject === window.__device.streams[1] && !video.paused;
+    })).toBe(true);
+  });
+
+  test("a quick pause and resume while the permission is pending keeps the new preview", async ({ page }) => {
+    await page.evaluate(() => { window.__device.holdOpen = true; });
+    await startMotionGame(page, "bubbles");
+    await expect.poll(() => page.evaluate(() => window.__device.opens.length)).toBe(1);
+    await pause(page);
+    await resume(page);
+    await expect.poll(() => page.evaluate(() => window.__device.opens.length)).toBe(2);
+    await page.evaluate(() => window.__device.finishOpen(1));
+    await expect(page.locator(".motion-stage")).toHaveAttribute("data-motion-state", "tracking");
+    // The old request finishes last: its camera goes straight off.
+    await page.evaluate(() => window.__device.finishOpen(0));
+    await page.waitForTimeout(300);
+    expect(await liveStreams(page)).toBe(1);
+    expect(await page.evaluate(() => document.querySelector(".motion-video").srcObject === window.__device.streams[0])).toBe(true);
+  });
+});
+
 test.describe("A6 'Chạm bong bóng'", () => {
   test("a hand on a bubble pops it; popping them all finishes the part", async ({ page }) => {
     await fakeMotion(page);

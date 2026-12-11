@@ -32,6 +32,13 @@ STATUS (2026-12-06)
     - scripts/styles versioned (?v=) so the service worker never mixes
       releases. 3 + 2 new tests (a6-camera, section-b B7), each checked to
       fail without its fix.
+    Review round 2 (2026-12-08):
+    - openCamera(video, { signal }): stop() also works while the
+      permission is pending or video.play() is pending; the video is only
+      cleared if it still shows that call's stream (quick pause/resume);
+    - one complete cache per release, filled at install only;
+    - 4 camera tests on the real camera.js with a fake device, plus 1
+      interrupted-update test.
   Next: Phase 2b (air tracing), after the webcam feedback.
 
 =====================================================================================

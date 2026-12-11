@@ -13,10 +13,11 @@
   - Security headers: script-src adds 'wasm-unsafe-eval' (WebAssembly only, not eval); new Permissions-Policy (camera and microphone for this site only).
   - Tests: tests/a6-camera.spec.js (fake camera and hands), tests/a6-mediapipe.spec.js (real hand tracker, offline start), vendor checksum checks.
 - Review fixes (2026-12-08):
-  - Camera games: the camera now turns off at once when play stops while the hand model is still loading (before, it stayed on until loading finished). A failed model load also closes the camera as soon as it opens.
+  - Camera games: stopping play turns the camera off at once at every stage: while the permission is pending, while the video is starting, and while the hand model loads. A failed model load closes the camera as soon as it opens. After a quick pause and resume, the old start can no longer blank the new preview or leave its camera on.
   - Camera games: the preview and "Camera đang bật" badge show as soon as the camera is on, also while the hand model is still loading ("Đang chuẩn bị nhận diện bàn tay…").
-  - Updates: script and style URLs carry the release version (?v=, read by index.php from VERSION in sw.js). On a slow connection the service worker never answers a new page with the previous release's scripts or styles, and a page it had to answer from its cache gets the scripts and styles of that same release.
-  - Tests for each case, checked to fail without the fix; the test server can simulate a new release with a slow page or slow scripts.
+  - Updates: each release has one complete cache (page, scripts and styles), filled at install and used only once every file has arrived and the page reports the same release (X-App-Version). Nothing from another release is written into it, so an interrupted update leaves the previous release working offline. Script and style URLs carry the release version (?v=, read by index.php from VERSION in sw.js), so a new page never gets the previous release's files. Images use a shared cache.
+  - Changes to scripts and styles reach installed apps only with a new VERSION (as every release already requires). Before, they were also picked up without a bump.
+  - Tests for each case, checked to fail without the fix: pending permission or video start, quick pause and resume, interrupted update with an offline reload, slow page or slow scripts during an update.
 - Layout (all screen sizes):
   - Play support buttons ("Xem mẫu", "Dễ hơn", "Chỉ giúp", "Xong phần này") are laid out by how many are shown: one even row on wider screens, pairs on phones with an odd last button across the row. Previously "Xong phần này" could sit alone under two buttons.
   - Settings: "Giọng đọc" has its own card (install steps beside the voice choice on wide screens); camera games and adult lock use full-width cards. No more short cards beside tall ones.
