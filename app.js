@@ -522,6 +522,8 @@
   let preferences = normalizePreferences(loadJson(STORAGE_KEYS.preferences, DEFAULT_PREFERENCES));
   let progress = normalizeProgress(loadJson(STORAGE_KEYS.progress, DEFAULT_PROGRESS));
   let contentPacks = normalizePacks(loadArrayJson(STORAGE_KEYS.packs));
+  // Track the stored revision so another tab cannot silently overwrite it.
+  let packsSnapshot = readPacksSnapshot();
   let session = null;
   let breakTimer = null;
   let breakDueAt = 0;
@@ -539,6 +541,7 @@
   let scanTargets = [];
   let scanRefreshTimer = null;
   let pendingPhotoItems = [];
+  let photoSelectionGeneration = 0;
   let pendingVoiceData = null;
   let mediaRecorder = null;
   let recordingStream = null;
@@ -1312,8 +1315,9 @@
         confirmStyle: "danger"
       });
       if (!confirmed) return;
-      progress = structuredCloneSafe(DEFAULT_PROGRESS);
-      saveJson(STORAGE_KEYS.progress, progress);
+      const nextProgress = structuredCloneSafe(DEFAULT_PROGRESS);
+      if (!saveJson(STORAGE_KEYS.progress, nextProgress)) return;
+      progress = nextProgress;
       renderProgress();
       updateHome();
       showToast("Đã xóa tiến trình cục bộ.", "success");
@@ -1322,7 +1326,7 @@
 
   function bindPackControls() {
     const form = document.getElementById("packForm");
-    form.addEventListener("submit", (event) => {
+    form.addEventListener("submit", async (event) => {
       event.preventDefault();
       const title = document.getElementById("packTitleInput").value.trim();
       const type = document.getElementById("packTypeInput").value;
@@ -1358,6 +1362,10 @@
         return;
       }
 
+      if (recordingPending || mediaRecorder) {
+        showToast("Đợi bản thu xử lý xong trước khi lưu gói nội dung.", "warning");
+        return;
+      }
       if (editingPackId) {
         const existingIndex = contentPacks.findIndex((item) => item.id === editingPackId);
         if (existingIndex < 0) {
@@ -1367,12 +1375,16 @@
         }
         pack.id = editingPackId;
         const nextPacks = contentPacks.map((item, index) => index === existingIndex ? pack : item);
-        if (!savePacks(nextPacks)) return;
+        if (!await savePacks(nextPacks)) return;
         contentPacks = nextPacks;
         showToast("Đã lưu thay đổi cho gói nội dung.", "success");
       } else {
+        if (contentPacks.length >= 30) {
+          showToast("Thư viện đã đủ 30 gói. Hãy xóa một gói trước khi tạo thêm.", "warning");
+          return;
+        }
         const nextPacks = [...contentPacks, pack];
-        if (!savePacks(nextPacks)) return;
+        if (!await savePacks(nextPacks)) return;
         contentPacks = nextPacks;
         showToast("Đã lưu gói nội dung trên thiết bị này.", "success");
       }
@@ -1385,10 +1397,14 @@
     });
 
     els.cancelPackEditBtn?.addEventListener("click", cancelPackEdit);
-    els.packSourceInput?.addEventListener("change", updatePackSourceUI);
+    els.packSourceInput?.addEventListener("change", () => {
+      photoSelectionGeneration++;
+      updatePackSourceUI();
+    });
     document.getElementById("choosePhotosBtn")?.addEventListener("click", () => els.packPhotoInput?.click());
     els.packPhotoInput?.addEventListener("change", handlePhotoSelection);
     document.getElementById("clearPackPhotosBtn")?.addEventListener("click", () => {
+      photoSelectionGeneration++;
       pendingPhotoItems = [];
       if (els.packPhotoInput) els.packPhotoInput.value = "";
       renderPhotoPreviews();
@@ -1430,7 +1446,7 @@
       if (!confirmed) return;
 
       const nextPacks = contentPacks.filter((item) => item.id !== pack.id);
-      if (!savePacks(nextPacks)) return;
+      if (!await savePacks(nextPacks)) return;
       contentPacks = nextPacks;
       if (editingPackId === pack.id) cancelPackEdit();
       renderContentPacks();
@@ -3894,6 +3910,7 @@
 
 
   function startPackEdit(packId) {
+    photoSelectionGeneration++;
     cancelVoiceRecording();
     const pack = contentPacks.find((item) => item.id === packId);
     if (!pack) {
@@ -3960,6 +3977,7 @@
   }
 
   async function handlePhotoSelection(event) {
+    const generation = ++photoSelectionGeneration;
     const files = [...(event.target.files || [])].filter((file) => file.type.startsWith("image/")).slice(0, 8);
     event.target.value = "";
     if (!files.length) return;
@@ -3969,6 +3987,7 @@
     for (const file of files) {
       try {
         const image = await compressImageFile(file);
+        if (generation !== photoSelectionGeneration) return;
         const baseName = file.name.replace(/\.[^.]+$/, "").trim().slice(0, 36) || `Ảnh ${next.length + 1}`;
         next.push({
           id: `photo-${Date.now().toString(36)}-${next.length}`,
@@ -3981,6 +4000,7 @@
       }
     }
 
+    if (generation !== photoSelectionGeneration) return;
     pendingPhotoItems = [...pendingPhotoItems, ...next].slice(0, 8);
     renderPhotoPreviews();
     showToast(next.length ? `Đã thêm ${next.length} ảnh. Ảnh chỉ ở trên thiết bị này.` : "Không đọc được ảnh đã chọn.");
@@ -4070,6 +4090,7 @@
     const stop = document.getElementById("stopVoiceRecordBtn");
     if (start) start.disabled = false;
     if (stop) stop.disabled = true;
+    if (els.packSaveBtn) els.packSaveBtn.disabled = false;
   }
 
   async function startVoiceRecording() {
@@ -4077,10 +4098,11 @@
       showToast("Trình duyệt này không hỗ trợ thu giọng trực tiếp.", "warning");
       return;
     }
-    if (recordingPending || mediaRecorder?.state === "recording") return;
+    if (recordingPending || mediaRecorder) return;
     const generation = ++recordingGeneration;
     recordingPending = true;
     document.getElementById("startVoiceRecordBtn").disabled = true;
+    if (els.packSaveBtn) els.packSaveBtn.disabled = true;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
       if (generation !== recordingGeneration || document.hidden
@@ -4119,11 +4141,11 @@
     }
     // The track is stopped immediately, not after the asynchronous stop event.
     stopRecordingTracks();
+    if (recorder) els.voiceRecordStatus.textContent = "Đang xử lý bản thu, hãy đợi một chút…";
   }
 
   async function finalizeVoiceRecording(recorder, chunks, generation) {
     if (generation !== recordingGeneration) return;
-    document.getElementById("startVoiceRecordBtn").disabled = false;
     document.getElementById("stopVoiceRecordBtn").disabled = true;
     try {
       const type = recorder.mimeType || chunks[0]?.type || "audio/webm";
@@ -4144,6 +4166,8 @@
         stopRecordingTracks();
         voiceChunks = [];
         mediaRecorder = null;
+        document.getElementById("startVoiceRecordBtn").disabled = false;
+        if (els.packSaveBtn) els.packSaveBtn.disabled = false;
       }
     }
   }
@@ -4178,6 +4202,7 @@
   }
 
   function resetPackBuilderMedia() {
+    photoSelectionGeneration++;
     pendingPhotoItems = [];
     if (els.packPhotoInput) els.packPhotoInput.value = "";
     clearPendingVoice();
@@ -4207,18 +4232,43 @@
     try { atob(payload); return true; } catch { return false; }
   }
 
-  function validateIncomingPacks(raw) {
+  async function validImportedImage(src) {
+    if (!validImportedMedia(src)) return false;
+    const image = new Image();
+    image.src = src;
+    try {
+      await image.decode();
+      return image.naturalWidth > 0 && image.naturalHeight > 0
+        && image.naturalWidth <= 4096 && image.naturalHeight <= 4096
+        && image.naturalWidth * image.naturalHeight <= 16000000;
+    } catch { return false; }
+  }
+
+  function validImportedAudio(src) {
+    if (!validImportedMedia(src)) return false;
+    const head = atob(src.slice(src.indexOf(",") + 1, src.indexOf(",") + 1 + 48));
+    const mime = src.slice(0, src.indexOf(",")).toLowerCase();
+    const byte = (i) => head.charCodeAt(i);
+    if (mime.includes("audio/webm")) return byte(0) === 0x1a && byte(1) === 0x45 && byte(2) === 0xdf && byte(3) === 0xa3;
+    if (mime.includes("audio/ogg")) return head.startsWith("OggS");
+    if (mime.includes("audio/wav") || mime.includes("audio/x-wav")) return head.startsWith("RIFF") && head.slice(8, 12) === "WAVE";
+    if (mime.includes("audio/mp4")) return head.slice(4, 8) === "ftyp";
+    if (mime.includes("audio/mpeg")) return head.startsWith("ID3") || (byte(0) === 0xff && (byte(1) & 0xe0) === 0xe0);
+    return false;
+  }
+
+  async function validateIncomingPacks(raw) {
     if (!Array.isArray(raw) || raw.length > 30) throw new Error("invalid pack count");
     for (const pack of raw) {
       if (!pack || typeof pack !== "object" || !Array.isArray(pack.items)
           || pack.items.length < 4 || pack.items.length > 12
           || JSON.stringify(pack).length > 2800000) throw new Error("invalid pack");
       if (pack.voiceData && (sanitizeAudioData(pack.voiceData) !== pack.voiceData
-          || !validImportedMedia(pack.voiceData))) throw new Error("invalid voice");
+          || !validImportedAudio(pack.voiceData))) throw new Error("invalid voice");
       for (const item of pack.items) {
         if (!item || typeof item !== "object") throw new Error("invalid item");
         if (item.image && (sanitizeImageData(item.image) !== item.image
-            || !validImportedMedia(item.image))) throw new Error("invalid image");
+            || !await validImportedImage(item.image))) throw new Error("invalid image");
       }
     }
     const normalized = normalizePacks(raw);
@@ -4228,6 +4278,7 @@
 
   function normalizePacks(value) {
     if (!Array.isArray(value)) return [];
+    const usedPackIds = new Set();
     return value.map((pack) => {
       if (!pack || typeof pack !== "object") return null;
       const type = pack.type === "focus" ? "focus" : pack.type === "match" ? "match" : null;
@@ -4250,23 +4301,79 @@
       if (!type || !title || items.length < 4) return null;
       const voiceData = sanitizeAudioData(pack.voiceData);
       const mediaType = items.some((item) => item.image) ? "photo" : "symbol";
+      let packId = String(pack.id || "").slice(0, 64);
+      if (!packId || usedPackIds.has(packId)) {
+        do { packId = "pack-" + (crypto.randomUUID?.() || Math.random().toString(36).slice(2)); }
+        while (usedPackIds.has(packId));
+      }
+      usedPackIds.add(packId);
       return {
-        id: String(pack.id || `pack-${Math.random().toString(36).slice(2, 9)}`),
+        id: packId,
         title,
         type,
         mediaType,
         voiceData: voiceData || null,
         items
       };
-    }).filter(Boolean).slice(0, 30);
+    }).filter(Boolean); // Never silently truncate previously saved packs.
   }
 
-  function savePacks(nextPacks = contentPacks) {
+  function readPacksSnapshot() {
+    try { return localStorage.getItem(STORAGE_KEYS.packs); }
+    catch { return null; }
+  }
+
+  function storageReady() {
+    if (!storageRecovered) {
+      showToast("Phục hồi dữ liệu chưa hoàn tất. Hãy tải lại ứng dụng trước khi lưu.", "error");
+      return false;
+    }
     try {
-      localStorage.setItem(STORAGE_KEYS.packs, JSON.stringify(nextPacks));
-      return true;
+      if (localStorage.getItem(RESTORE_JOURNAL_KEY)) {
+        showToast("Có bản khôi phục chưa hoàn tất. Hãy tải lại trước khi lưu.", "error");
+        return false;
+      }
     } catch {
-      showToast("Bộ nhớ cục bộ đã gần đầy. Hãy xóa bớt gói ảnh hoặc dùng ít ảnh hơn.", "error");
+      showToast("Không thể kiểm tra trạng thái lưu trữ. Chưa lưu thay đổi.", "error");
+      return false;
+    }
+    return true;
+  }
+
+  async function savePacks(nextPacks = contentPacks) {
+    if (!storageReady()) return false;
+    if (nextPacks.length > 30 && nextPacks.length > contentPacks.length) {
+      showToast("Thư viện tối đa 30 gói. Gói cũ vẫn được giữ nguyên.", "warning");
+      return false;
+    }
+    const commit = () => {
+      if (!storageReady()) return false;
+      try {
+        const current = localStorage.getItem(STORAGE_KEYS.packs);
+        if (current !== packsSnapshot) {
+          contentPacks = normalizePacks(current ? JSON.parse(current) : []);
+          packsSnapshot = current;
+          if (editingPackId) cancelPackEdit();
+          renderContentPacks();
+          updateHome();
+          showToast("Thư viện thay đổi ở tab khác. Đã tải lại; hãy thực hiện thao tác lần nữa.", "warning");
+          return false;
+        }
+        const payload = JSON.stringify(nextPacks);
+        localStorage.setItem(STORAGE_KEYS.packs, payload);
+        packsSnapshot = payload;
+        return true;
+      } catch {
+        showToast("Không thể lưu thư viện. Dữ liệu hiện tại vẫn được giữ nguyên.", "error");
+        return false;
+      }
+    };
+    try {
+      return navigator.locks?.request
+        ? await navigator.locks.request("votw-packs-write", { mode: "exclusive" }, commit)
+        : commit();
+    } catch {
+      showToast("Không lấy được khóa ghi dữ liệu. Chưa lưu thay đổi.", "error");
       return false;
     }
   }
@@ -4308,7 +4415,7 @@
           || !Array.isArray(parsed.packs) || Number(parsed.version) > 2)) throw new Error("unknown pack schema");
       const raw = Array.isArray(parsed) ? parsed : parsed.packs;
       if (!raw.length) throw new Error("empty packs");
-      const incoming = validateIncomingPacks(raw);
+      const incoming = await validateIncomingPacks(raw);
       const slots = 30 - contentPacks.length;
       if (incoming.length > slots) throw new Error("not enough slots");
       const known = new Set(contentPacks.map((item) => item.id));
@@ -4321,7 +4428,7 @@
         return copy;
       });
       const nextPacks = [...contentPacks, ...added];
-      if (!savePacks(nextPacks)) return;
+      if (!await savePacks(nextPacks)) return;
       contentPacks = nextPacks;
       renderContentPacks();
       updateHome();
@@ -4457,7 +4564,7 @@
   }
 
   function commitRestoredData(entries) {
-    if (!recoverPendingRestore()) throw new Error("incomplete previous restore");
+    if (!storageReady() || !recoverPendingRestore()) throw new Error("incomplete previous restore");
     const previous = {};
     for (const key of Object.keys(entries)) previous[key] = localStorage.getItem(key);
     // If the journal cannot fit (storage quota), do not touch the current data.
@@ -4511,7 +4618,7 @@
 
       const nextPreferences = normalizePreferences(parsed.preferences || {});
       const nextProgress = normalizeProgress(parsed.progress || {});
-      const nextPacks = validateIncomingPacks(rawPacks);
+      const nextPacks = await validateIncomingPacks(rawPacks);
 
       const confirmed = await openAppDialog({
         kind: "warning",
@@ -4523,6 +4630,15 @@
         cancelLabel: "Hủy"
       });
       if (!confirmed) return;
+      if (!storageReady()) return;
+      if (readPacksSnapshot() !== packsSnapshot) {
+        contentPacks = normalizePacks(loadArrayJson(STORAGE_KEYS.packs));
+        packsSnapshot = readPacksSnapshot();
+        renderContentPacks();
+        updateHome();
+        showToast("Thư viện đã thay đổi ở tab khác. Hãy chọn lại bản sao lưu.", "warning");
+        return;
+      }
 
       commitRestoredData({
         [STORAGE_KEYS.preferences]: JSON.stringify(nextPreferences),
@@ -4532,6 +4648,7 @@
       preferences = nextPreferences;
       progress = nextProgress;
       contentPacks = nextPacks;
+      packsSnapshot = readPacksSnapshot();
 
       cancelPackEditSilently();
       applyPreferences();
@@ -4554,6 +4671,7 @@
   }
 
   function cancelPackEditSilently() {
+    photoSelectionGeneration++;
     editingPackId = null;
     pendingPhotoItems = [];
     pendingVoiceData = null;
@@ -4662,8 +4780,14 @@
   }
 
   function saveJson(key, value) {
-    try { localStorage.setItem(key, JSON.stringify(value)); }
-    catch { showToast("Trình duyệt không cho phép lưu cục bộ.", "error"); }
+    if (!storageReady()) return false;
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+      return true;
+    } catch {
+      showToast("Trình duyệt không cho phép lưu cục bộ.", "error");
+      return false;
+    }
   }
 
   function structuredCloneSafe(value) {

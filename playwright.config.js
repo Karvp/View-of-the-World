@@ -11,6 +11,8 @@ module.exports = defineConfig({
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,
     locale: "vi-VN",
+    // Safety: never send test audio to the user's physical speakers.
+    launchOptions: { args: ["--mute-audio"] },
     trace: "retain-on-failure"
   },
   projects: [

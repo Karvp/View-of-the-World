@@ -1,6 +1,6 @@
 // Bump VERSION with every release. CI checks that it matches the newest
 // version heading in CHANGELOG.md (tests/test_static_integrity.py).
-const VERSION = "3.3.3";
+const VERSION = "3.3.4";
 const CACHE_NAME = `votw-${VERSION}`;
 // Images and other media (not tied to a release).
 const MEDIA_CACHE = "votw-media";
@@ -43,7 +43,7 @@ const SHELL_SHA256 = {
   "./dialog-system.css": "738f89d1273bf0faa43579526453a66f8453df5322ba345cb05c881aa86f67db",
   "./qa-polish.css": "51479fa0f2f6eabb40c6998e7676ce77ba9c91d1333d47728deaf9f0c1c245c2",
   "./motion.css": "59dd43eee1912150bacf6a320d2f9ecc72d3dac317daed4a0405840483af8fc4",
-  "./app.js": "9f193bbaee2e9ddf83a001a25b6c0e28b4593af3de0df9f2118fa45c23bb6915",
+  "./app.js": "44e8a2b7e88b18a457feebaba5c5ad78e27c9fb66881691f7496541397e44bf5",
   "./motion/camera.js": "c4b75e093fc514c1484c6d90c4ba9f2f97cbecc17031ae7f3faefc2b5efd245d",
   "./motion/hand-tracker.js": "654e4d91af70ae957bc07abc347270b9b333a8dfc1201e7a2050b02808273d6e",
   "./motion/motion-input.js": "72f035c80c380364b14ddcfaa45e4b4b7d0bba590e95f6e8cdf35d25d42464fe",

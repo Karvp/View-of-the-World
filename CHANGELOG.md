@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased (3.3.3 — Safety & Reliability)
+## Unreleased (3.3.4 — Data integrity and media race fixes)
+
+- Keep legacy content above 30 packs visible until an adult reduces it; reject creating pack 31 instead of silently truncating saved content.
+- Repair duplicate pack IDs on import or restore so deleting one pack cannot remove another.
+- Guard all new local writes while an interrupted backup rollback remains unresolved; prompt the adult to reload to retry recovery.
+- Serialize content writes across tabs with Web Locks where supported; detect conflicting copies and stop stale writes instead of silently overwriting newer data.
+- Wait for MediaRecorder stop/data processing before allowing a content pack to be saved; invalidate image processing work when a content edit is cancelled or changed.
+- Verify imported images actually decode and imported audio has matching container signatures, not just valid Base64.
+
+## 3.3.3 — Safety & Reliability
 
 - Immediately stop microphone access when cancelling voice recording, leaving the content editor, opening a dialog, or backgrounding. Ignore late permission grants and stale recorder callbacks.
 - Journal multi-key full-backup restores and recover interrupted writes before loading saved data. Reject malformed or overly large imports before modifying persisted data.
