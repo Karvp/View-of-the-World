@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (3.3.1 — Vietnamese voice and camera games, in progress)
+## Unreleased (3.3.2 — Vietnamese voice and camera games, in progress)
 
 - A6 (Phase 2a): two camera movement games, off by default. An adult turns them on in Settings → "Trò chơi dùng camera"; this downloads the hand-tracking files (~23 MB) for offline use, and turning the games off deletes them.
   - "Chạm bong bóng": large, slow bubbles over the mirrored camera image; the child pops them with a hand. No score, no time limit, nothing "missed".
@@ -12,6 +12,7 @@
   - The adult catalog lists both games with a "Vận động" filter; while camera games are off it says how to turn them on.
   - Security headers: script-src adds 'wasm-unsafe-eval' (WebAssembly only, not eval); new Permissions-Policy (camera and microphone for this site only).
   - Tests: tests/a6-camera.spec.js (fake camera and hands), tests/a6-mediapipe.spec.js (real hand tracker, offline start), vendor checksum checks.
+- Release consistency (2026-12-12): the page pins expected SHA-256 SRI digests for every stylesheet, app.js and on-demand camera script. The active worker serves its own complete shell while a different release is being deployed or is waiting for activation; invalid or incomplete HTTP responses fall back to that shell. Failed SRI never executes mixed-version code. On first visits during a partial deployment, loading may require a retry, so deploy all assets before publishing the updated HTML and worker.
 - Review follow-up (2026-12-12): camera-on badge now appears as soon as the stream is live, including before video.play() settles. The service worker checks SHA-256 for every cached JS/CSS file before accepting a new release; new tests cover stale HTTP 200 responses and delayed video playback.
 - Review fixes (2026-12-08):
   - Camera games: stopping play turns the camera off at once at every stage: while the permission is pending, while the video is starting, and while the hand model loads. A failed model load closes the camera as soon as it opens. After a quick pause and resume, the old start can no longer blank the new preview or leave its camera on.

@@ -64,6 +64,21 @@ class ProductionStaticIntegrity(unittest.TestCase):
                 actual = hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
                 self.assertEqual(expected, actual, f"Regenerate SHA-256 for {path} in sw.js")
 
+    def test_browser_subresource_integrity_guards_code(self):
+        php = (ROOT / "index.php").read_text(encoding="utf-8")
+        app = (ROOT / "app.js").read_text(encoding="utf-8")
+        worker = (ROOT / "sw.js").read_text(encoding="utf-8")
+        for rel in ["style.css", "design-system.css", "ui-polish.css",
+                    "dialog-system.css", "qa-polish.css", "motion.css", "app.js"]:
+            with self.subTest(file=rel):
+                marker = 'integrity="<?= $releaseIntegrity[\'' + rel + '\'] ?>"'
+                self.assertIn(marker, php)
+        self.assertIn("script.integrity = sri;", app)
+        self.assertIn('script.crossOrigin = "anonymous";', app)
+        self.assertIn('data-motion-integrities="<?= htmlspecialchars(json_encode($motionIntegrity', php)
+        self.assertIn('result.headers.get("X-App-Version") !== VERSION', worker)
+        self.assertIn('networkFirst(event, () => fromRelease', worker)
+
     def test_service_worker_version_matches_changelog(self):
         # B7: forgetting to bump VERSION in sw.js means users never get the
         # release, so the newest CHANGELOG heading must name the same version.

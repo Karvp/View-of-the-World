@@ -313,13 +313,21 @@ test.describe("B7 service worker updates", { tag: "@sw" }, () => {
     await page.request.get("/__test__/build?v=v1");
   });
 
-  test("a new deployment is shown on the next reload", async ({ page }) => {
+  test("new HTML stays on the previous release until the update is accepted", async ({ page }) => {
     await openControlledPage(page);
     await expect(page.locator('meta[name="test-build"]')).toHaveAttribute("content", "v1");
 
     await page.request.get("/__test__/build?v=v2");
     await page.reload();
+    // A currently active worker must not show new HTML before the next
+    // complete release has been installed and explicitly accepted.
+    await expect(page.locator('meta[name="test-build"]')).toHaveAttribute("content", "v1");
+    await expect.poll(() => page.evaluate(() => window.__testBuild)).toBe("v1");
+    await page.evaluate(async () => { await (await navigator.serviceWorker.ready).update(); });
+    await expect(page.locator("#appUpdateBanner")).toBeVisible({ timeout: 10_000 });
+    await page.locator("#appUpdateReloadBtn").click();
     await expect(page.locator('meta[name="test-build"]')).toHaveAttribute("content", "v2");
+    await expect.poll(() => page.evaluate(() => window.__testBuild)).toBe("v2");
   });
 
   test("an open page offers to reload when a new version is ready", async ({ page }) => {
@@ -367,10 +375,11 @@ test.describe("B7 service worker updates", { tag: "@sw" }, () => {
     await expect.poll(() => page.evaluate(() => window.__testBuild)).toBe("v1");
 
     // New release; the page arrives quickly, scripts and styles are slow.
+    // The controlling worker must retain its old HTML + code together.
     await page.request.get("/__test__/build?v=v2&slow=code");
     await page.reload({ timeout: 30_000 });
-    await expect(page.locator('meta[name="test-build"]')).toHaveAttribute("content", "v2");
-    await expect.poll(() => page.evaluate(() => window.__testBuild), { timeout: 20_000 }).toBe("v2");
+    await expect(page.locator('meta[name="test-build"]')).toHaveAttribute("content", "v1");
+    await expect.poll(() => page.evaluate(() => window.__testBuild)).toBe("v1");
   });
 
   test("a page answered from the cache runs with its own release's scripts", async ({ page }) => {
@@ -392,7 +401,8 @@ test.describe("B7 service worker updates", { tag: "@sw" }, () => {
     // so the new service worker never finishes installing.
     await page.request.get("/__test__/build?v=v2&fail=motion.css");
     await page.reload();
-    await expect(page.locator('meta[name="test-build"]')).toHaveAttribute("content", "v2");
+    await expect(page.locator('meta[name="test-build"]')).toHaveAttribute("content", "v1");
+    await expect.poll(() => page.evaluate(() => window.__testBuild)).toBe("v1");
     await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration()).update().catch(() => {}); });
     await expect.poll(() => page.evaluate(async () => {
       const registration = await navigator.serviceWorker.getRegistration();
@@ -417,6 +427,8 @@ test.describe("B7 service worker updates", { tag: "@sw" }, () => {
     await openControlledPage(page);
     await page.request.get("/__test__/build?v=v2&stale=app.js");
     await page.reload();
+    await expect(page.locator('meta[name="test-build"]')).toHaveAttribute("content", "v1");
+    await expect.poll(() => page.evaluate(() => window.__testBuild)).toBe("v1");
     await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration()).update().catch(() => {}); });
     await expect.poll(() => page.evaluate(async () => {
       const registration = await navigator.serviceWorker.getRegistration();

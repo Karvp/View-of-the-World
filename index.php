@@ -29,15 +29,34 @@ header('Cache-Control: no-cache, max-age=0, must-revalidate');
 // Release version, read from sw.js (the one place it is bumped). Script and
 // style URLs carry it (?v=...), so the service worker never answers this page
 // with files from another release (see sw.js).
-$appVersion = preg_match('/const VERSION = "([0-9]+(?:\\.[0-9]+)+)";/', (string) file_get_contents(__DIR__ . '/sw.js'), $versionMatch) === 1
+$workerSource = (string) file_get_contents(__DIR__ . '/sw.js');
+$appVersion = preg_match('/const VERSION = "([0-9]+(?:\\.[0-9]+)+)";/', $workerSource, $versionMatch) === 1
     ? $versionMatch[1]
     : 'dev';
+// Source of truth: pinned SHA-256 values already verified in sw.js by CI.
+// Never hash files while serving a page: during an in-place deployment that
+// could accidentally bless a previous release's JS/CSS.
+$releaseIntegrity = [];
+if (preg_match_all('/"\\.\\/([^"]+)": "([a-f0-9]{64})"/', $workerSource, $integrityRows, PREG_SET_ORDER)) {
+    foreach ($integrityRows as $entry) {
+        $releaseIntegrity[$entry[1]] = 'sha256-' . base64_encode(hex2bin($entry[2]));
+    }
+}
+$cssFiles = ['style.css', 'design-system.css', 'ui-polish.css', 'dialog-system.css', 'qa-polish.css', 'motion.css'];
+$jsFiles = ['app.js', 'motion/camera.js', 'motion/hand-tracker.js', 'motion/motion-input.js'];
+foreach (array_merge($cssFiles, $jsFiles) as $file) {
+    if (!isset($releaseIntegrity[$file])) {
+        http_response_code(503);
+        exit('Release assets are not ready.');
+    }
+}
+$motionIntegrity = array_intersect_key($releaseIntegrity, array_flip(array_slice($jsFiles, 1)));
 // The service worker only installs a release if the page it caches is the
 // same release (a deploy may still be uploading).
 header('X-App-Version: ' . $appVersion);
 ?>
 <!doctype html>
-<html lang="vi" data-app-version="<?= $appVersion ?>" data-theme="calm" data-contrast="normal" data-motion="reduced" data-targets="large">
+<html lang="vi" data-app-version="<?= $appVersion ?>" data-motion-integrities="<?= htmlspecialchars(json_encode($motionIntegrity, JSON_UNESCAPED_SLASHES), ENT_QUOTES, 'UTF-8') ?>" data-theme="calm" data-contrast="normal" data-motion="reduced" data-targets="large">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -46,12 +65,12 @@ header('X-App-Version: ' . $appVersion);
   <title>Góc nhìn quanh em</title>
   <link rel="manifest" href="manifest.php">
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=<?= $appVersion ?>">
-  <link rel="stylesheet" href="design-system.css?v=<?= $appVersion ?>">
-  <link rel="stylesheet" href="ui-polish.css?v=<?= $appVersion ?>">
-  <link rel="stylesheet" href="dialog-system.css?v=<?= $appVersion ?>">
-  <link rel="stylesheet" href="qa-polish.css?v=<?= $appVersion ?>">
-  <link rel="stylesheet" href="motion.css?v=<?= $appVersion ?>">
+  <link rel="stylesheet" href="style.css?v=<?= $appVersion ?>" integrity="<?= $releaseIntegrity['style.css'] ?>" crossorigin="anonymous">
+  <link rel="stylesheet" href="design-system.css?v=<?= $appVersion ?>" integrity="<?= $releaseIntegrity['design-system.css'] ?>" crossorigin="anonymous">
+  <link rel="stylesheet" href="ui-polish.css?v=<?= $appVersion ?>" integrity="<?= $releaseIntegrity['ui-polish.css'] ?>" crossorigin="anonymous">
+  <link rel="stylesheet" href="dialog-system.css?v=<?= $appVersion ?>" integrity="<?= $releaseIntegrity['dialog-system.css'] ?>" crossorigin="anonymous">
+  <link rel="stylesheet" href="qa-polish.css?v=<?= $appVersion ?>" integrity="<?= $releaseIntegrity['qa-polish.css'] ?>" crossorigin="anonymous">
+  <link rel="stylesheet" href="motion.css?v=<?= $appVersion ?>" integrity="<?= $releaseIntegrity['motion.css'] ?>" crossorigin="anonymous">
 </head>
 <body>
   <svg class="ui-symbol-sprite" aria-hidden="true" focusable="false">
@@ -985,6 +1004,6 @@ header('X-App-Version: ' . $appVersion);
   </div>
 
   <noscript><div class="noscript-message">Trò chơi cần JavaScript để hoạt động.</div></noscript>
-  <script src="app.js?v=<?= $appVersion ?>" defer></script>
+  <script src="app.js?v=<?= $appVersion ?>" integrity="<?= $releaseIntegrity['app.js'] ?>" crossorigin="anonymous" defer></script>
 </body>
 </html>

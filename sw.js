@@ -1,6 +1,6 @@
 // Bump VERSION with every release. CI checks that it matches the newest
 // version heading in CHANGELOG.md (tests/test_static_integrity.py).
-const VERSION = "3.3.1";
+const VERSION = "3.3.2";
 const CACHE_NAME = `votw-${VERSION}`;
 // Images and other media (not tied to a release).
 const MEDIA_CACHE = "votw-media";
@@ -43,7 +43,7 @@ const SHELL_SHA256 = {
   "./dialog-system.css": "738f89d1273bf0faa43579526453a66f8453df5322ba345cb05c881aa86f67db",
   "./qa-polish.css": "51479fa0f2f6eabb40c6998e7676ce77ba9c91d1333d47728deaf9f0c1c245c2",
   "./motion.css": "59dd43eee1912150bacf6a320d2f9ecc72d3dac317daed4a0405840483af8fc4",
-  "./app.js": "cffa255c3ba5316a43a0d6e16d78d560adb63819159deac4853eb44785e2b50f",
+  "./app.js": "7343d263f7dbb7f503331309085dd84edf952a219919d885a41047db9a7333a9",
   "./motion/camera.js": "c4b75e093fc514c1484c6d90c4ba9f2f97cbecc17031ae7f3faefc2b5efd245d",
   "./motion/hand-tracker.js": "654e4d91af70ae957bc07abc347270b9b333a8dfc1201e7a2050b02808273d6e",
   "./motion/motion-input.js": "72f035c80c380364b14ddcfaa45e4b4b7d0bba590e95f6e8cdf35d25d42464fe",
@@ -119,10 +119,12 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // The page comes from the network first, so a new release is used on the
-  // next load; offline (or after 4 s) it is this release's cached page.
-  if (request.mode === "navigate" || url.pathname.endsWith("/") || url.pathname.endsWith("/index.php")) {
-    event.respondWith(networkFirst(event, () => fromRelease(request.mode === "navigate" ? "./index.php" : request)));
+  // Keep the active release's complete page while another release is
+  // deploying or waiting for activation. A 200 for newer HTML is not proof
+  // that its JS/CSS is ready. The next release's worker installs atomically.
+  const appPage = url.pathname.endsWith("/") || url.pathname.endsWith("/index.php");
+  if (request.mode === "navigate" || appPage) {
+    event.respondWith(networkFirst(event, () => fromRelease(request.mode === "navigate" ? "./index.php" : request), appPage));
     return;
   }
 
@@ -153,7 +155,7 @@ async function fromReleaseOrNetwork(request) {
   return (await fromRelease(request)) || fetch(request);
 }
 
-async function networkFirst(event, fallback) {
+async function networkFirst(event, fallback, guardRelease = false) {
   const network = fetch(event.request);
   event.waitUntil(network.catch(() => {}));
 
@@ -161,7 +163,15 @@ async function networkFirst(event, fallback) {
   const timeout = new Promise((resolve) => { timer = setTimeout(resolve, NETWORK_TIMEOUT_MS, "timeout"); });
   try {
     const result = await Promise.race([network, timeout]);
-    if (result !== "timeout") return result;
+    if (result !== "timeout") {
+      // Do not show the next release's HTML under this release's controller.
+      // Its code may not have finished deploying yet, even with HTTP 200.
+      // Also recover from a transient 503 during a partial deployment.
+      const mismatched = guardRelease && result.ok
+        && result.headers.get("X-App-Version") !== VERSION;
+      if ((guardRelease && !result.ok) || mismatched) return (await fallback()) || result;
+      return result;
+    }
     return (await fallback()) || await network;
   } catch (error) {
     const cached = await fallback();

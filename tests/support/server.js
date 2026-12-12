@@ -11,7 +11,8 @@
 //     which release's script runs;
 //   - slow=page delays index.php, slow=code delays .js/.css (not sw.js) by
 //     SLOW_MS, longer than the service worker's network timeout;
-//   - stale=app.js serves a previous build with HTTP 200.
+//   - stale=app.js serves a previous build with HTTP 200;
+//     stale=style.css or stale=motion/camera.js changes code bytes with HTTP 200.
 //   - fail=<path> answers 503 for that file (e.g. an update interrupted
 //     while the new service worker downloads its files).
 // The release version also changes whenever a script, style or index.php
@@ -78,9 +79,31 @@ function appJsForBuild(label) {
   return fs.readFileSync(path.join(ROOT, "app.js"), "utf8") + "\nwindow.__testBuild = " + JSON.stringify(label) + ";\n";
 }
 
+function releaseIntegrity() {
+  const worker = fs.readFileSync(path.join(ROOT, "sw.js"), "utf8");
+  const sri = Object.fromEntries(
+    [...worker.matchAll(/"\.\/([^"]+)": "([a-f0-9]{64})"/g)]
+      .map(([, file, hex]) => [file, "sha256-" + Buffer.from(hex, "hex").toString("base64")])
+  );
+  sri["app.js"] = "sha256-" + crypto.createHash("sha256")
+    .update(appJsForBuild(build)).digest("base64");
+  return sri;
+}
+
 function renderIndex() {
   const source = fs.readFileSync(path.join(ROOT, "index.php"), "utf8");
-  const html = source.replace(/^<\?php[\s\S]*?\?>\s*/, "").replaceAll("<?= $appVersion ?>", releaseVersion());
+  const sri = releaseIntegrity();
+  const motion = Object.fromEntries(Object.entries(sri)
+    .filter(([file]) => file.startsWith("motion/")));
+  const html = source.replace(/^<\?php[\s\S]*?\?>\s*/, "")
+    .replaceAll("<?= $appVersion ?>", releaseVersion())
+    .replace(/<\?= \$releaseIntegrity\['([^']+)'\] \?>/g, (_match, file) => {
+      if (!sri[file]) throw new Error("Missing release SRI: " + file);
+      return sri[file];
+    })
+    .replace("<?= htmlspecialchars(json_encode($motionIntegrity, JSON_UNESCAPED_SLASHES), ENT_QUOTES, 'UTF-8') ?>",
+      JSON.stringify(motion).replaceAll('"', "&quot;"));
+  if (html.includes("<?= ")) throw new Error("Unrendered PHP placeholder");
   return html.replace("<head>", `<head>\n  <meta name="test-build" content="${build}">`);
 }
 
@@ -146,6 +169,8 @@ const server = http.createServer((req, res) => {
     });
     if (url.pathname === "/app.js") {
       res.end(appJsForBuild(stale === "app.js" ? "v1" : build));
+    } else if (stale && url.pathname === "/" + stale && isCode) {
+      res.end(fs.readFileSync(filePath, "utf8") + "\n/* stale release */\n");
     } else {
       fs.createReadStream(filePath).pipe(res);
     }

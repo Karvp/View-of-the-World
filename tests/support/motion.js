@@ -82,6 +82,22 @@ const FAKE_DEVICE = () => {
 };
 
 async function fakeMotion(page, { cameraError = null, slowModel = false, realCamera = false } = {}) {
+  // The test routes serve intentionally different JS bytes. Give the page
+  // matching SRI pins for just those mocked modules; production hashes remain
+  // mandatory for every real script, including motion-input.js.
+  const crypto = require("node:crypto");
+  const sha256 = (source) => "sha256-" + crypto.createHash("sha256").update(source).digest("base64");
+  const testIntegrities = {
+    "motion/hand-tracker.js": sha256(FAKE_TRACKER),
+    ...(!realCamera && { "motion/camera.js": sha256(FAKE_CAMERA) })
+  };
+  await page.addInitScript((overrides) => {
+    document.addEventListener("DOMContentLoaded", () => {
+      const root = document.documentElement;
+      const pinned = JSON.parse(root.dataset.motionIntegrities || "{}");
+      root.dataset.motionIntegrities = JSON.stringify({ ...pinned, ...overrides });
+    }, { once: true });
+  }, testIntegrities);
   await page.addInitScript(({ error, slow }) => {
     window.__camera = { opens: 0, stops: 0, active: 0, error };
     window.__hands = [];

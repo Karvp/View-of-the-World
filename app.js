@@ -3072,7 +3072,15 @@
     if (!motionScriptsPromise) {
       motionScriptsPromise = MOTION_ASSETS.scripts.reduce((chain, src) => chain.then(() => new Promise((resolve, reject) => {
         const script = document.createElement("script");
-        // Same release version as the page's own scripts (see index.php).
+        // Match each deferred script to the release pinned by index.php.
+        // SRI blocks an old response even if an in-place deploy returns 200.
+        const sri = JSON.parse(document.documentElement.dataset.motionIntegrities || "{}")[src];
+        if (!sri) {
+          reject(Object.assign(new Error("missing release integrity: " + src), { code: "model" }));
+          return;
+        }
+        script.integrity = sri;
+        script.crossOrigin = "anonymous";
         script.src = `${src}?v=${encodeURIComponent(document.documentElement.dataset.appVersion || "dev")}`;
         script.addEventListener("load", () => resolve(), { once: true });
         script.addEventListener("error", () => reject(Object.assign(new Error(`load ${src}`), { code: "model" })), { once: true });
