@@ -263,7 +263,8 @@ test.describe("A6 'Chạm bong bóng'", () => {
     await expect(page.locator("#gameInstruction")).toHaveText("Chạm vào bong bóng.");
 
     for (let popped = 1; popped <= 5; popped += 1) {
-      await page.locator(".bubble:not(.is-popping)").first().click();
+      // Later bubbles paint above earlier siblings if they overlap.
+      await page.locator(".bubble:not(.is-popping)").last().click();
       await expect(page.locator(".bubble-counter .is-done")).toHaveCount(popped);
     }
     await expect(page.locator(".round-break")).toBeVisible();
