@@ -163,15 +163,15 @@ a:focus-visible {
   box-shadow: none;
 }
 
-html[data-audience="preschool"]:not([data-adult-unlocked="true"]) .adult-nav {
+html[data-audience]:not([data-adult-unlocked="true"]) .adult-nav {
   display: none !important;
 }
 
-html[data-audience="preschool"][data-adult-unlocked="true"] .adult-nav {
+html[data-audience][data-adult-unlocked="true"] .adult-nav {
   display: inline-flex;
 }
 
-html[data-audience="preschool"][data-adult-unlocked="true"] .adult-gate-entry {
+html[data-audience][data-adult-unlocked="true"] .adult-gate-entry {
   display: none;
 }
 
@@ -180,13 +180,13 @@ html[data-audience="preschool"] .main-nav {
   background: transparent;
 }
 
-html[data-audience="preschool"] .adult-gate-entry {
+html[data-audience] .adult-gate-entry {
   min-width: 52px;
   border: 1px solid var(--v28-line);
   background: var(--v28-surface);
 }
 
-html[data-audience="preschool"] .adult-gate-entry span:last-child {
+html[data-audience] .adult-gate-entry span:last-child {
   display: none;
 }
 
@@ -1364,11 +1364,11 @@ html[data-audience="preschool"][data-support="high"] .child-activity-grid .activ
     display: none !important;
   }
 
-  html[data-audience="preschool"] .adult-gate-entry .nav-icon {
+  html[data-audience] .adult-gate-entry .nav-icon {
     display: inline-flex !important;
   }
 
-  html[data-audience="preschool"] .adult-gate-entry {
+  html[data-audience] .adult-gate-entry {
     width: 52px;
     min-width: 52px;
     padding: 0;

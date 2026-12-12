@@ -14,16 +14,30 @@ header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
 header('Referrer-Policy: no-referrer');
 header('Cross-Origin-Resource-Policy: same-origin');
+// Camera games (A6) need the camera; voice recordings in content packs need
+// the microphone. Both only for this site, never for embedded frames.
+header('Permissions-Policy: camera=(self), microphone=(self), geolocation=()');
+// 'wasm-unsafe-eval' lets the self-hosted MediaPipe hand tracker run
+// WebAssembly. It does not allow JavaScript eval().
 header(
-    "Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " .
+    "Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; " .
     "img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; " .
     "worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; " .
     "form-action 'self'; frame-ancestors 'none'"
 );
 header('Cache-Control: no-cache, max-age=0, must-revalidate');
+// Release version, read from sw.js (the one place it is bumped). Script and
+// style URLs carry it (?v=...), so the service worker never answers this page
+// with files from another release (see sw.js).
+$appVersion = preg_match('/const VERSION = "([0-9]+(?:\\.[0-9]+)+)";/', (string) file_get_contents(__DIR__ . '/sw.js'), $versionMatch) === 1
+    ? $versionMatch[1]
+    : 'dev';
+// The service worker only installs a release if the page it caches is the
+// same release (a deploy may still be uploading).
+header('X-App-Version: ' . $appVersion);
 ?>
 <!doctype html>
-<html lang="vi" data-theme="calm" data-contrast="normal" data-motion="reduced" data-targets="large">
+<html lang="vi" data-app-version="<?= $appVersion ?>" data-theme="calm" data-contrast="normal" data-motion="reduced" data-targets="large">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -32,11 +46,12 @@ header('Cache-Control: no-cache, max-age=0, must-revalidate');
   <title>Góc nhìn quanh em</title>
   <link rel="manifest" href="manifest.php">
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="design-system.css">
-  <link rel="stylesheet" href="ui-polish.css">
-  <link rel="stylesheet" href="dialog-system.css">
-  <link rel="stylesheet" href="qa-polish.css">
+  <link rel="stylesheet" href="style.css?v=<?= $appVersion ?>">
+  <link rel="stylesheet" href="design-system.css?v=<?= $appVersion ?>">
+  <link rel="stylesheet" href="ui-polish.css?v=<?= $appVersion ?>">
+  <link rel="stylesheet" href="dialog-system.css?v=<?= $appVersion ?>">
+  <link rel="stylesheet" href="qa-polish.css?v=<?= $appVersion ?>">
+  <link rel="stylesheet" href="motion.css?v=<?= $appVersion ?>">
 </head>
 <body>
   <svg class="ui-symbol-sprite" aria-hidden="true" focusable="false">
@@ -139,6 +154,7 @@ header('Cache-Control: no-cache, max-age=0, must-revalidate');
       <circle cx="12" cy="12" r=".8" fill="currentColor" stroke="none"/>
       <circle cx="19.3" cy="12" r=".8" fill="currentColor" stroke="none"/>
     </symbol>
+    <symbol id="ui-bubbles" viewBox="0 0 24 24"><circle cx="8.5" cy="14.5" r="5"/><circle cx="17" cy="8" r="3.5"/><circle cx="17.5" cy="17.5" r="2"/><path d="M6.3 12.6a2.6 2.6 0 0 1 2.2-1.3"/></symbol>
     <symbol id="ui-pattern" viewBox="0 0 24 24">
       <circle cx="4" cy="12" r="2.5" fill="currentColor" stroke="none"/>
       <path d="m9.25 9 3 6h-6Z" fill="currentColor" stroke="none"/>
@@ -276,6 +292,19 @@ header('Cache-Control: no-cache, max-age=0, must-revalidate');
                 <span class="activity-copy"><strong>Mảnh còn thiếu</strong><span>Tìm hình đi tiếp</span></span>
                 <span class="activity-go" aria-hidden="true">›</span>
               </button>
+
+              <!-- A6 camera games: shown only when "Trò chơi dùng camera" is on. -->
+              <button class="activity-card activity-card--motion motion-activity" type="button" data-activity="bubbles">
+                <span class="activity-art motion-art"><svg class="ui-icon activity-vector-icon" aria-hidden="true" focusable="false"><use href="#ui-bubbles"></use></svg></span>
+                <span class="activity-copy"><strong>Chạm bong bóng</strong><span>Vẫy tay chạm bong bóng</span></span>
+                <span class="activity-go" aria-hidden="true">›</span>
+              </button>
+
+              <button class="activity-card activity-card--motion motion-activity" type="button" data-activity="reach">
+                <span class="activity-art motion-art"><svg class="ui-icon activity-vector-icon" aria-hidden="true" focusable="false"><use href="#ui-hand"></use></svg></span>
+                <span class="activity-copy"><strong>Giơ tay chọn</strong><span>Đưa tay về phía hình</span></span>
+                <span class="activity-go" aria-hidden="true">›</span>
+              </button>
             </div>
           </section>
 
@@ -325,6 +354,7 @@ header('Cache-Control: no-cache, max-age=0, must-revalidate');
             <button class="quiet-button quiet-button--back" type="button" id="leaveActivityBtn">← Xong</button>
             <div class="mission-progress" id="roundDots" aria-label="Tiến trình chặng"></div>
             <div class="play-top-actions">
+              <button class="quiet-button quiet-mode-chip" type="button" id="quietModeChip" hidden><svg class="ui-icon play-control-icon" aria-hidden="true" focusable="false"><use href="#ui-volume"></use></svg><span class="quiet-mode-label">Đang yên lặng · <span class="quiet-mode-undo">Bật tiếng</span></span></button>
               <button class="communication-button" type="button" id="communicationBtn"><svg class="ui-icon play-control-icon" aria-hidden="true" focusable="false"><use href="#ui-message"></use></svg> Con cần gì?</button>
               <button class="quiet-button" type="button" id="pauseBtn"><svg class="ui-icon play-control-icon" aria-hidden="true" focusable="false"><use href="#ui-pause"></use></svg> Nghỉ</button>
             </div>
@@ -430,6 +460,7 @@ header('Cache-Control: no-cache, max-age=0, must-revalidate');
               <button class="filter-chip" type="button" data-guide-filter="low-choice">Ít lựa chọn</button>
               <button class="filter-chip" type="button" data-guide-filter="cognitive">Nhận thức</button>
               <button class="filter-chip" type="button" data-guide-filter="socio-emotional">Cảm xúc</button>
+              <button class="filter-chip" type="button" data-guide-filter="motor">Vận động</button>
             </div>
             <div class="adult-game-catalog" id="adultGameCatalog"></div>
           </section>
@@ -645,6 +676,32 @@ header('Cache-Control: no-cache, max-age=0, must-revalidate');
               </label>
             </fieldset>
 
+            <fieldset class="settings-card settings-card--voice">
+              <legend>Giọng đọc</legend>
+              <div class="voice-main">
+                <label class="select-row" for="voiceSetting">
+                  <span><strong>Chọn giọng</strong><small>Chỉ dùng giọng tiếng Việt có trên thiết bị. “Tự động” chọn giọng tốt nhất, ưu tiên giọng dùng được khi không có mạng.</small></span>
+                  <select id="voiceSetting">
+                    <option value="">Tự động</option>
+                  </select>
+                </label>
+                <div class="voice-test-row">
+                  <p class="setting-note" id="voiceStatus" role="status">Đang tìm giọng đọc tiếng Việt trên thiết bị…</p>
+                  <button class="quiet-button support-icon-button" type="button" id="testVoiceBtn"><svg class="ui-icon ui-icon--button" aria-hidden="true" focusable="false"><use href="#ui-volume"></use></svg><span>Nghe thử</span></button>
+                </div>
+              </div>
+              <div class="voice-install-help" id="voiceInstallHelp" hidden>
+                <strong>Cách thêm giọng tiếng Việt (tên mục theo menu tiếng Anh):</strong>
+                <ul>
+                  <li><b>Windows:</b> Settings → Time &amp; language → Speech → Add voices → Vietnamese. (Microsoft Edge cũng có sẵn giọng tiếng Việt trực tuyến.)</li>
+                  <li><b>Android:</b> Settings → System → Languages &amp; input → Text-to-speech output → Speech Services by Google → ⚙ → Install voice data → Vietnamese.</li>
+                  <li><b>iPhone / iPad:</b> Settings → Accessibility → Spoken Content → Voices → Vietnamese → tải một giọng.</li>
+                  <li><b>Mac:</b> System Settings → Accessibility → Spoken Content → System Voice → Manage Voices… → Vietnamese.</li>
+                </ul>
+                <small>Sau khi cài, đóng hẳn trình duyệt (mọi cửa sổ) rồi mở lại app. Tên mục có thể khác một chút tùy máy.</small>
+              </div>
+            </fieldset>
+
             <fieldset class="settings-card settings-card--display-controls">
               <legend>Chữ dễ đọc & nút</legend>
               <label class="select-row" for="textSizeSetting">
@@ -710,6 +767,7 @@ header('Cache-Control: no-cache, max-age=0, must-revalidate');
                 <span><strong>Nhắc nghỉ</strong><small>Chỉ gợi ý, không khóa hoạt động.</small></span>
                 <select id="breakSetting">
                   <option value="3">Sau 3 phút</option>
+                  <option value="4">Sau 4 phút</option>
                   <option value="5">Sau 5 phút</option>
                   <option value="8">Sau 8 phút</option>
                   <option value="0">Không nhắc</option>
@@ -733,6 +791,29 @@ header('Cache-Control: no-cache, max-age=0, must-revalidate');
                 </select>
               </label>
               <p class="setting-note">Quét chỉ chạy trong màn chơi và bảng giao tiếp. Chuột, cảm ứng và bàn phím vẫn hoạt động bình thường.</p>
+            </fieldset>
+
+            <fieldset class="settings-card settings-card--camera-games">
+              <legend>Trò chơi dùng camera</legend>
+              <label class="toggle-row">
+                <input type="checkbox" id="cameraGamesSetting">
+                <span><strong>Bật trò chơi vận động bằng camera</strong><small>Thêm “Chạm bong bóng” và “Giơ tay chọn”. Camera chỉ bật khi bắt đầu chơi và luôn hiện hình xem trước. Hình ảnh được xử lý ngay trên thiết bị, không lưu và không gửi đi. Tắt sẽ xóa dữ liệu camera đã tải.</small></span>
+              </label>
+              <div class="camera-data">
+                <div class="camera-data-row">
+                  <p class="setting-note" id="cameraDataStatus" role="status"></p>
+                  <button class="quiet-button" type="button" id="cameraDataRetryBtn" hidden>Tải về</button>
+                </div>
+                <progress class="camera-data-progress" id="cameraDataProgress" max="1" value="0" hidden></progress>
+              </div>
+            </fieldset>
+
+            <fieldset class="settings-card settings-card--adult-lock">
+              <legend>Khu vực người lớn</legend>
+              <label class="toggle-row">
+                <input type="checkbox" id="adultLockSetting">
+                <span><strong>Khóa khu vực người lớn</strong><small>Người lớn nhấn giữ 2 giây để mở Cài đặt, Tiến trình và Nội dung.</small></span>
+              </label>
             </fieldset>
           </div>
 
@@ -760,6 +841,11 @@ header('Cache-Control: no-cache, max-age=0, must-revalidate');
         </div>
       </section>
     </main>
+  </div>
+
+  <div class="app-update-banner" id="appUpdateBanner" role="status" hidden>
+    <span class="app-update-message">Có bản mới của ứng dụng.</span>
+    <button type="button" class="primary-button" id="appUpdateReloadBtn">Tải lại</button>
   </div>
 
   <div class="toast toast--info" id="toast" role="status" aria-live="polite" aria-atomic="true">
@@ -899,6 +985,6 @@ header('Cache-Control: no-cache, max-age=0, must-revalidate');
   </div>
 
   <noscript><div class="noscript-message">Trò chơi cần JavaScript để hoạt động.</div></noscript>
-  <script src="app.js" defer></script>
+  <script src="app.js?v=<?= $appVersion ?>" defer></script>
 </body>
 </html>

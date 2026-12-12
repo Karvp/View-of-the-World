@@ -337,7 +337,7 @@ html[data-contrast="high"] .pack-edit-banner > span {
 
 
 /* Keep a compact lock/menu entry reachable while Adult Area is unlocked. */
-html[data-audience="preschool"][data-adult-unlocked="true"] .adult-gate-entry {
+html[data-audience][data-adult-unlocked="true"] .adult-gate-entry {
   display: grid !important;
   grid-template-columns: 22px;
   min-width: 48px;
@@ -347,6 +347,242 @@ html[data-audience="preschool"][data-adult-unlocked="true"] .adult-gate-entry {
   color: #285740;
 }
 
-html[data-audience="preschool"][data-adult-unlocked="true"] .adult-gate-entry span:last-child {
+html[data-audience][data-adult-unlocked="true"] .adult-gate-entry span:last-child {
   display: none;
+}
+
+
+/* ---------- B7: "new version" banner ----------
+   Bottom-left on desktop (the toast sits top-right); full width above the
+   bottom edge on phones. Hidden during activities by app.js. */
+.app-update-banner {
+  position: fixed;
+  z-index: 1150;
+  left: 22px;
+  bottom: 22px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: min(440px, calc(100vw - 28px));
+  padding: 10px 10px 10px 16px;
+  border: 1px solid var(--v28-line);
+  border-radius: 17px;
+  background: var(--v28-surface);
+  color: var(--v28-ink);
+  box-shadow: 0 14px 40px rgba(24, 42, 32, .14);
+}
+
+.app-update-banner[hidden] {
+  display: none;
+}
+
+.app-update-message {
+  font-size: .95rem;
+  font-weight: 690;
+  white-space: nowrap;
+}
+
+.app-update-banner .primary-button {
+  flex: 0 0 auto;
+  min-height: 44px;
+}
+
+@media (max-width: 620px) {
+  .app-update-banner {
+    left: 14px;
+    right: 14px;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+    max-width: none;
+    justify-content: space-between;
+  }
+
+  .app-update-message {
+    white-space: normal;
+  }
+}
+
+/* ---------- B4: "Đang yên lặng" chip in the play bar ---------- */
+.play-top-actions .quiet-mode-chip[hidden] {
+  display: none;
+}
+
+.play-top-actions .quiet-mode-chip {
+  border: 1px dashed var(--v28-line);
+  background: var(--v28-surface);
+  color: var(--v28-ink);
+}
+
+.quiet-mode-chip .quiet-mode-label {
+  white-space: nowrap;
+}
+
+.quiet-mode-chip .quiet-mode-undo {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* The child's communication and pause buttons keep their size; the chip
+   gives way (wraps to its own row) when space runs out. */
+.play-top-actions:has(.quiet-mode-chip:not([hidden])) {
+  flex-wrap: wrap;
+}
+
+.play-top-actions .communication-button,
+.play-top-actions #pauseBtn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+/* A2: without a Vietnamese voice the app does not speak, so the buttons
+   that only read text aloud are hidden (text and pictures stay). The "Đọc"
+   button stays for a content pack with its own recorded voice. */
+html[data-tts="none"] #readActivityChoicesBtn,
+html[data-tts="none"] #playScreen:not([data-recorded-voice]) #readInstructionBtn {
+  display: none;
+}
+
+/* Settings → Giọng đọc */
+.voice-test-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0 4px;
+}
+
+.voice-test-row .setting-note {
+  flex: 1;
+  margin: 0;
+}
+
+.voice-test-row .quiet-button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.voice-install-help {
+  margin: 8px 0 4px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--surface-soft-2, rgba(0, 0, 0, 0.04));
+  font-size: 0.87rem;
+  line-height: 1.5;
+}
+
+.voice-install-help ul {
+  margin: 6px 0;
+  padding-left: 18px;
+}
+
+.voice-install-help li + li {
+  margin-top: 4px;
+}
+
+.voice-install-help small {
+  color: var(--muted);
+}
+
+@media (max-width: 560px) {
+  .voice-test-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+/* Settings layout. Cards whose height depends on the device (voice help,
+   camera download state) or that would sit alone in a row use the full
+   width, so no short card is left beside a tall one. */
+.settings-card--voice,
+.settings-card--camera-games,
+.settings-card--adult-lock {
+  grid-column: 1 / -1;
+}
+
+/* Notes inside cards match the other small helper text. */
+.settings-card .setting-note {
+  font-size: .84rem;
+  line-height: 1.5;
+}
+
+@media (min-width: 761px) {
+  /* Install steps beside the voice choice instead of below it. */
+  .settings-card--voice:has(.voice-install-help:not([hidden])) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 24px;
+    align-items: start;
+  }
+
+  .settings-card--voice .voice-install-help {
+    margin-top: 10px;
+  }
+
+  /* Toggle on the left, download state on the right. */
+  .settings-card--camera-games {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    column-gap: 24px;
+    align-items: center;
+  }
+}
+
+/* Play support buttons ("Xem mẫu", "Dễ hơn", "Chỉ giúp", "Xong phần này").
+   2–4 of them are visible depending on the activity. setPlaySupports() sets
+   --support-count and data-count, so wide screens show them in one even row
+   and narrow screens in pairs, with an odd last button across the row
+   instead of a lone half-width button. */
+html[data-audience="preschool"] .support-actions {
+  grid-template-columns: repeat(var(--support-count, 2), minmax(0, 1fr));
+}
+
+@media (max-width: 760px) {
+  .support-actions,
+  html[data-audience="preschool"] .support-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .support-actions > button {
+    width: 100%;
+  }
+
+  .support-actions[data-count="1"] > .is-last-visible,
+  .support-actions[data-count="3"] > .is-last-visible {
+    grid-column: 1 / -1;
+  }
+}
+
+/* General mode on wider screens: the support buttons stay on one line next
+   to the help text instead of wrapping one button onto its own line. */
+@media (min-width: 761px) {
+  html:not([data-audience="preschool"]) .support-actions {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: max-content;
+    flex-shrink: 0;
+  }
+}
+
+/* Adult menu: 2 columns (4 places), "Khóa lại ngay" across the last row.
+   Three columns left one button alone and wrapped labels to 3–4 lines. */
+@media (min-width: 641px) {
+  .adult-menu {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .adult-menu .adult-menu-lock {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Child home: with an odd number of visible games, the last one is centred
+   at the same width instead of sitting alone on the left (two-column
+   layouts only). updateHomeGridBalance() marks it. */
+@media (min-width: 761px) {
+  .child-activity-grid > .is-odd-last {
+    grid-column: 1 / -1;
+    width: calc((100% - 12px) / 2);
+    justify-self: center;
+  }
 }

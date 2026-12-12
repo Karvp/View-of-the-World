@@ -1,0 +1,581 @@
+GÓC NHÌN QUANH EM — IMPLEMENTATION PLAN: SECTION B (BUG FIXES)
+Based on: section B of the improvement proposals (implement_docs/improvements.txt,
+          kept locally and not pushed until approved)
+File:     implement_docs/improvements_section_B.txt
+Codebase: v3.2 (commit 5413cee)   Written: 2026-09-28
+
+=====================================================================================
+0. SUMMARY
+=====================================================================================
+
+Section B had 11 items (B1–B11). Writing the tests for them changed the list:
+
+  - B2 is LATENT. Every place that calls showScreen() with an adult screen
+    already checks the lock first, so no current UI path triggers the bug. The
+    fix is still worth 5 minutes as a safety measure; priority lowered.
+  - B8 (photo packs fill localStorage) is not a quick fix. It is handled by
+    C2 (IndexedDB) and is out of scope here.
+  - NEW B12 (serious): in non-preschool mode, adults cannot reach the adult area
+    at all. On the home screen, qa-polish.css:9 hides the adult nav buttons and
+    style.css:1454 hides the gate button. After choosing the "Cân bằng" or
+    "Tập trung" preset and saving, there is no way back to Settings, Progress
+    or Content without clearing browser data.
+  - NEW B13: if the break reminder fires while the communication board is
+    open, the pause dialog opens BEHIND the board. A child tapping "Tiếp tục"
+    hits the board instead and cannot continue. Found by the B6 test.
+
+Work in scope: B1, B2, B3, B4, B5, B6, B7, B9, B10, B11, B12, B13.
+
+Line references below (app.js:NNN, style.css:NNN ...) point at v3.2 (commit
+5413cee) and drift after each round. Find code by function/selector name.
+
+STATUS (2026-11-23)
+  Done, tests green:  all rounds 1–7: B1, B2, B3, B4, B5, B6, B7, B9, B10,
+                      B11, B12, B13, plus the extras chosen in section 7.
+                      38 tests; CI=true npx playwright test --repeat-each=3
+                      -> 114 passed, no flaky tests. Python checks pass.
+  Round 8 (release):  CI job added. Phone check done by the developer
+                      (2026-12-06, "looks okay"). CHANGELOG heading set to
+                      "3.2.1 — 2026-12-06". Still to do (developer):
+                        - manual service-worker check (section 4, step 8),
+                          unless it was part of the phone check;
+                        - commit and push (done by the developer; decision
+                          2026-11-23).
+Estimate for the whole section: ~8–10 hours of developer time with Claude
+(~1–1.5 days), plus ~1 hour checking on a real phone/tablet.
+This replaces the "~0.5 day" in the original proposal, which did not include B12,
+B13 or the test setup.
+
+=====================================================================================
+1. TEST SETUP (DONE)
+=====================================================================================
+
+Files added (development only; production still needs no npm install):
+  package.json               dev dependency @playwright/test 1.63.0, npm scripts
+  package-lock.json
+  playwright.config.js       Chromium desktop, locale vi-VN, starts test server
+  tests/support/server.js    Node static server (no PHP needed, see below)
+  tests/support/helpers.js   shared helpers (seed storage, unlock adult area...)
+  tests/section-b.spec.js    the Section B tests (30 tests)
+
+Why a Node test server: PHP is not installed in this WSL environment, so the
+test server serves index.php with its PHP header block removed and sends the
+same Content-Security-Policy as production. It also:
+  - serves manifest.php from manifest.webmanifest;
+  - injects <meta name="test-build" content="v1"> into the page and a
+    "// test-build: v1" comment into sw.js;
+  - has a test-only endpoint /__test__/build?v=v2 that changes that marker,
+    to simulate a new deployment (used by the B7 tests).
+
+How to run:
+  npm install                 (first time only)
+  npm test                    all tests
+  npm run test:b              only section B
+  npx playwright test -g "B5" only the tests whose name contains "B5"
+  npx playwright show-trace test-results/<folder>/trace.zip
+                              step-by-step replay of a failed test
+
+Helpers (tests/support/helpers.js):
+  seedStorage(page, {preferences, progress, packs})
+      writes localStorage before the app loads, only on the first load, so a
+      reload keeps what the app saved itself
+  readStorage(page, "preferences" | "progress" | "packs")
+  recordSpeech(page) / spokenCount(page)
+      replaces speechSynthesis with a recorder; tests can count what the app
+      tried to say without real audio
+  openApp(page)                opens index.php and waits for the home screen
+  holdAdultButton(page)        presses and holds the gate button for 2.2 s
+  openAdultScreen(page, name)  gate button -> hold -> menu -> adult screen
+  startActivity(page, type)    home card -> play screen -> "▶ Chơi"
+  Timer tests use Playwright's fake clock (page.clock.install /
+  fastForward), so "3 minutes" runs instantly.
+
+Current result on the UNFIXED code: 17 failed, 13 passed. The results were
+identical on every repeat (checked with --repeat-each=3 before the last B10
+test was added).
+  Every failure is an assertion that describes the bug (no timeouts).
+  Tests named "guard: ..." pass today and must keep passing after the fixes.
+
+=====================================================================================
+2. ORDER OF WORK
+=====================================================================================
+
+One work round = one bug group -> run tests -> CHANGELOG entry -> commit.
+
+  Round 1  Quick fixes           B1, B2, B11                 ~30 min
+  Round 2  Classify groups       B9                          ~45 min
+  Round 3  Adult lock            B3 + B12 (one fix)          ~1–1.5 h
+  Round 4  "Yên hơn"             B4                          ~30–45 min
+  Round 5  Pause & dialogs       B5 + B13 + B6 (one area)    ~1.5–2 h
+  Round 6  Data version          B10                         ~45 min–1 h
+  Round 7  Service worker        B7                          ~2–3 h
+  Round 8  Release               CI, version bump, device check  ~1–1.5 h
+
+B7 goes last because it changes how updates reach users. Test it once all
+other fixes are in, then release everything as v3.2.1.
+
+=====================================================================================
+3. PER-BUG PLAN
+=====================================================================================
+
+-------------------------------------------------------------------------------------
+B1. Break reminder is silently turned off                    Round 1
+-------------------------------------------------------------------------------------
+Cause    DEFAULT_PREFERENCES.breakMinutes = 4 (app.js:26) and the "Hỗ trợ cao"
+         preset (app.js:2638) use 4, but the #breakSetting dropdown
+         (index.php) only has 3 / 5 / 8 / 0. The dropdown shows no selection,
+         so saving Settings stores Number("") = 0 and reminders turn off.
+Fix
+  1. index.php: add <option value="4">Sau 4 phút</option> between 3 and 5.
+  2. app.js readSettingsForm(): if the dropdown value is empty, keep the
+     current preferences.breakMinutes instead of saving 0.
+  3. Add a comment next to the allowed list in normalizePreferences()
+     ([0, 3, 4, 5, 8]) saying it must match the dropdown options.
+Tests
+  - default break time is shown as selected in Settings            FAILS now
+  - saving Settings without changes keeps the break reminder on    FAILS now
+  - stored break time 0 / 3 / 4 / 5 / 8 has a matching option
+      (5 tests; only "4" FAILS now)
+Estimate 15 min            Difficulty Easy
+Status   DONE 2026-11-20 as planned (option added, empty value keeps the
+         current setting, comment next to the allowed list).
+
+-------------------------------------------------------------------------------------
+B2. Screen state set before the adult-gate check (latent)    Round 1
+-------------------------------------------------------------------------------------
+Cause    showScreen() (app.js:1276) sets html[data-screen] before checking
+         the adult gate. Not reachable from the current UI (see section 0),
+         but any future caller would leave data-screen wrong, which breaks
+         the qa-polish.css rules that hide adult buttons on the home screen.
+Fix      Move `document.documentElement.dataset.screen = name;` below the gate
+         check in showScreen().
+Tests (guards, pass now)
+  - a blocked adult route leaves html[data-screen] on home
+  - html[data-screen] follows every visited screen (all 4 adult screens and
+    back home)
+Estimate 5 min             Difficulty Easy
+Status   DONE 2026-11-20.
+
+-------------------------------------------------------------------------------------
+B11. Imported packs can contain duplicate item ids           Round 1
+-------------------------------------------------------------------------------------
+Cause    normalizePacks() (app.js:3076) keeps item ids from the file as they
+         are. Two different pictures with the same id count as a "matching
+         pair" in the match game.
+Fix      In normalizePacks(), keep a Set of ids per pack. If an id is missing
+         or already used, give the item a new id: `item-${index}-${random}`.
+Tests
+  - duplicate item ids in an imported pack become unique           FAILS now
+Estimate 15 min            Difficulty Easy
+Status   DONE 2026-11-20. Ids are also capped at 64 characters.
+
+-------------------------------------------------------------------------------------
+B9. Classify activity promises "2–3 nhóm" but has only 2    Round 2
+-------------------------------------------------------------------------------------
+Cause    Every set in CATEGORY_SETS (app.js:360) has 2 groups, so "Hỗ trợ vừa"
+         and "Ít hỗ trợ" can never show 3 groups.
+Fix
+  1. Add a third group to each set, for example:
+       "Thiên nhiên quanh em": + "Bầu trời"  (sun, moon, star, cloud)
+       "Ký hiệu":              + "Chữ cái"   (A, B, C, D)
+       "Đồ dùng quen thuộc":   + "Đồ chơi"   (ball, teddy bear, yo-yo, kite)
+     Group names and pictures get reviewed again under A1 (text) and A5
+     (real photos).
+  2. setupClassifyRound(): choose the groups FIRST (as many as
+     supportChoiceCount() allows), then build the item queue only from those
+     groups. Today's code builds the queue first, so with 3 groups available
+     "Hỗ trợ cao" could show 3 choices. The "high shows 2 groups" guard
+     test catches this.
+Tests
+  - support level high shows 2 groups         guard, must keep passing
+  - support level medium shows 3 groups                           FAILS now
+Estimate 45 min            Difficulty Easy
+Status   DONE 2026-11-23 with the OTHER option (decision D-B9 = B): no third
+         group; the promise now says "2 nhóm" (ACTIVITY_SESSION_META.classify
+         and ACTIVITY_INFO.classify.who). Tests: high/medium/low all show 2
+         groups, and the activity info says "2 nhóm", not "2–3 nhóm".
+
+-------------------------------------------------------------------------------------
+B3 + B12. Adult lock tied to preschool mode; no way into the adult area in
+          non-preschool mode                                  Round 3
+-------------------------------------------------------------------------------------
+Cause
+  - The lock is only checked when preferences.preschoolMode is true
+    (app.js:565, 829, 1277). The "Cân bằng" and "Tập trung" presets set
+    preschoolMode: false, which removes the lock without telling anyone.
+  - In non-preschool mode on the home screen, both entry points are hidden:
+    .adult-nav by qa-polish.css:9, and .adult-gate-entry by style.css:1454.
+    openAdultGate() with no route also does nothing in that mode
+    (app.js:829–831). Result: adults are locked out.
+Fix (one change solves both)
+  1. New preference adultLock (default true), independent of preschool mode:
+       DEFAULT_PREFERENCES.adultLock = true
+       normalizePreferences(): adultLock: raw.adultLock !== false
+       readSettingsForm() / syncSettingsForm(): #adultLockSetting
+     Presets do NOT change adultLock. "Khôi phục mặc định" sets it back to
+     true.
+  2. index.php Settings: new fieldset "Khu vực người lớn" with a checkbox
+     #adultLockSetting, "Khóa khu vực người lớn: người lớn nhấn giữ 2 giây
+     để mở Cài đặt, Tiến trình và Nội dung." (copy to be reviewed in A1).
+  3. app.js: replace preferences.preschoolMode with preferences.adultLock in
+     bindNavigation(), openAdultGate() and showScreen(). When the lock is off,
+     openAdultGate() with no route shows the adult menu straight away (no
+     hold) instead of doing nothing.
+  4. applyPreferences(): set html[data-adult-lock="on"|"off"].
+  5. CSS: move the rules that decide which adult entry is visible from
+     data-audience to data-adult-lock:
+       style.css:1450–1454, design-system.css:166–189,
+       dialog-system.css:340–350, qa-polish.css:8–15.
+     Rule: the gate button (#adultGateBtn) is visible on home in every mode.
+     Adult nav buttons stay hidden on home/play/complete (unchanged).
+  6. Check visually on a phone and a laptop, in both preschool and general
+     mode. These CSS files override each other, so screenshots matter.
+Tests
+  - Settings has an adult-lock option, on by default               FAILS now
+  - after the Balanced preset, the adult area still needs
+    press-and-hold                                                  FAILS now
+  - (B12) adults can open Settings from home when preschool mode
+    is off                                                          FAILS now
+Estimate 1–1.5 h           Difficulty Medium (CSS spread over 4 files)
+Status   DONE 2026-11-23 (decision D-B3 = A: separate setting, on by default
+         in every mode). Differences from the plan above:
+           - Steps 4–5: instead of new data-adult-lock CSS rules, app.js sets
+             html[data-adult-unlocked="true"] whenever the area may be
+             entered (unlocked OR lock off; adultAccessOpen()), and the
+             existing adult-entry rules changed from
+             html[data-audience="preschool"] to html[data-audience] (matches
+             both modes, same selector weight). html[data-adult-lock] is set
+             too, but no CSS uses it yet. qa-polish.css needed no change.
+           - Lock off: the gate dialog shows the menu straight away, with
+             title "Bạn muốn mở phần nào?"; "Khóa lại ngay" and the
+             5-minute note are hidden. The idle auto-lock does nothing.
+           - Settings card "Khu vực người lớn" is the last card in the grid.
+         Visual check: preschool home and settings, desktop 1366x768 and phone
+         360x740, are pixel-identical to v3.2. General mode now shows the lock
+         button next to "Khám phá".
+         Extra tests: lock off opens the menu without hold; "Khôi phục mặc
+         định" turns the lock back on.
+
+-------------------------------------------------------------------------------------
+B4. "Yên hơn" does not really make things quieter             Round 4
+-------------------------------------------------------------------------------------
+Cause    handleCommunicationChoice("quiet") (app.js:3173) only sets
+         preferences.sound = false in memory. Spoken narration continues, and
+         the in-memory change silently lasts until the page reloads.
+Fix
+  1. Do not modify preferences. Set session.quiet = true instead.
+  2. speak(): if session?.quiet and not forced, return without speaking.
+     Speech the child asks for explicitly (the "Đọc" button) is still
+     forced and still plays.
+  3. playSuccessTone(): return if session?.quiet.
+  4. Nothing needs cancelling: the board has just spoken "Yên hơn", which
+     already cut any narration in progress.
+  5. Quiet mode ends with the session. The next activity speaks normally.
+  6. Optional (15 min): a small chip in the play top bar, "Đang yên lặng",
+     with a button to turn sound back on.
+Status   DONE 2026-11-20 (steps 1–5); step 6 DONE 2026-11-23: the chip is
+         #quietModeChip, "Đang yên lặng · Bật tiếng". Pressing it turns sound
+         back on for the activity. When space is tight it wraps to its own row,
+         so "Con cần gì?" and "Nghỉ" never shrink. Test added.
+Tests
+  - stops narration for the rest of the activity                   FAILS now
+      (after "Yên hơn", answering a question must not trigger speech)
+  - guard: is temporary — saved settings are unchanged and the next activity
+    speaks again
+Estimate 30–45 min         Difficulty Easy
+
+-------------------------------------------------------------------------------------
+B5 + B13 + B6. Break reminder timing, reminder behind the board, focus return
+                                                               Round 5
+-------------------------------------------------------------------------------------
+These three bugs live in the same code (break timer + dialogs), so they are
+fixed together.
+
+Cause
+  B5   scheduleBreakReminder() (app.js:2663) sets one setTimeout per session.
+       It keeps running while paused, and there is no second reminder after
+       the first one.
+  B13  When the timer fires, openPause(true) opens the pause dialog even if
+       the communication board is open. The board is later in the DOM, so
+       it stays on top and catches the taps.
+  B6   Pause, communication board, game info and adult gate all share one
+       lastFocusedBeforeModal variable. The reminder dialog overwrites it with
+       a button inside the board, which is hidden once the board closes, so
+       focus is lost.
+Fix
+  1. Break timer with remaining time (B5):
+       breakRemainingMs = breakMinutes * 60 000 at session start.
+       startBreakCountdown(): breakDueAt = Date.now() + breakRemainingMs,
+         setTimeout(onBreakDue, breakRemainingMs)
+       pauseBreakCountdown(): clear the timeout,
+         breakRemainingMs = max(0, breakDueAt - Date.now())
+       openPause() -> pauseBreakCountdown()
+       closePause() -> startBreakCountdown() if a session is running
+       onBreakDue(): reset breakRemainingMs to the full interval, then
+         show the reminder. Closing it starts a new full countdown, which
+         gives a reminder every N minutes of actual play.
+     Optional: also pause the countdown when the tab is hidden
+     (visibilitychange).
+  2. Reminder never interrupts the board (B13):
+       onBreakDue(): if the communication board, the app dialog or game info
+       is open, set breakReminderPending = true and return.
+       closeCommunicationBoard() and the app dialog's finish(): if
+       breakReminderPending and a session is running on the play screen,
+       clear the flag and call openPause(true).
+     Reason: a child asking for something must never be interrupted.
+  3. Focus stack (B6): replace lastFocusedBeforeModal with a small stack.
+       rememberFocus(modal)  pushes {modal, opener: document.activeElement}
+       restoreFocus(modal)   pops the entry for that modal and focuses its
+                             opener. If the opener is hidden or no longer in
+                             the page, fall back to the next entry, then to
+                             #mainContent.
+     Use them in openPause/closePause, openCommunicationBoard/
+     closeCommunicationBoard, openGameInfo/closeGameInfo,
+     openAdultGate/closeAdultGate. The app dialog keeps its own
+     dialogPreviousFocus (already correct).
+Tests
+  B5  - guard: first reminder appears after 3 minutes of play
+      - a second reminder appears 3 minutes after resuming         FAILS now
+      - time spent paused does not count towards the reminder      FAILS now
+  B13 - the reminder waits while the child is using the
+        communication board                                         FAILS now
+  B6  - after a deferred reminder, focus returns to the
+        communication button                                        FAILS now
+      - guard: closing a single dialog returns focus to its opener
+Estimate 1.5–2 h           Difficulty Medium (timers + dialog state)
+Status   DONE 2026-11-20 as planned, plus:
+           - A reminder held during the board's "Nghỉ" choice opens a
+             single pause dialog; with "Xong" no reminder appears.
+           - A reminder that comes due while the app dialog is open (e.g.
+             "Con muốn xong bây giờ?") is shown if the adult picks "Chơi tiếp".
+           - 2026-11-23: the countdown also pauses while the tab/app is in
+             the background (visibilitychange) and continues when it
+             returns. Test added.
+         These extra cases were checked with throwaway tests; they are not in
+         section-b.spec.js.
+
+-------------------------------------------------------------------------------------
+B10. Inconsistent data version numbers                          Round 6
+-------------------------------------------------------------------------------------
+Cause    progress.version = 2.9 (app.js:32, 3388), progress export
+         schemaVersion 2.9 (app.js:3328), full backup schemaVersion 3.1
+         (app.js:3242). A backup from a newer app version is accepted without
+         a check.
+Fix
+  1. One constant: DATA_SCHEMA_VERSION = 4 (an integer, higher than 2.9
+     and 3.1 so old files are clearly "older").
+  2. Use it for progress.version, the backup schemaVersion and the progress
+     export schemaVersion.
+  3. migrateBackup(parsed): accept versions <= DATA_SCHEMA_VERSION. Today
+     2.9 and 3.1 only need the existing normalize*() functions, and future
+     migrations go in this function.
+  4. restoreFullBackup(): if schemaVersion > DATA_SCHEMA_VERSION, show an
+     error toast "Tệp sao lưu này được tạo bởi phiên bản mới hơn của ứng
+     dụng. Hãy cập nhật ứng dụng rồi thử lại." and change nothing.
+Tests
+  - full backup and progress export use one schema version         FAILS now
+  - guard: an older v3.1 backup still restores
+  - a backup from a newer app version is refused and nothing
+    changes                                                         FAILS now
+Estimate 45 min–1 h        Difficulty Easy
+Status   DONE 2026-11-20 as planned (DATA_SCHEMA_VERSION = 4, migrateBackup()
+         is a placeholder for future steps, newer backups refused before the
+         confirm dialog).
+
+-------------------------------------------------------------------------------------
+B7. Service worker always serves the cached version first      Round 7
+-------------------------------------------------------------------------------------
+Cause    sw.js answers every request from the cache first, including
+         index.php. A deployment is invisible until CACHE_NAME is changed by
+         hand, and even then the open page only updates after a reload.
+Fix
+  1. sw.js: const VERSION = "3.2.1"; CACHE_NAME = `votw-${VERSION}`.
+  2. Page requests (request.mode === "navigate"): network first, then save
+     the fresh copy in the cache; if offline, answer from the cache.
+  3. CSS/JS/images: stale-while-revalidate (answer from the cache
+     immediately, fetch a fresh copy in the background for next time).
+  4. Remove self.skipWaiting() from install. Instead listen for a
+     {type: "SKIP_WAITING"} message.
+  5. app.js: after register(), watch registration.onupdatefound. When the
+     new worker reaches "installed" and a controller already exists, show
+     #appUpdateBanner: "Có bản mới. [Tải lại]". The button sends
+     SKIP_WAITING, and controllerchange reloads the page.
+     Never show the banner during an activity: if the play screen is
+     active, wait until the session ends.
+  6. index.php: banner markup (hidden by default, role="status").
+     dialog-system.css: banner styles, placed like the desktop toast.
+  7. CI (validate.yml): check that VERSION in sw.js matches the newest
+     version in CHANGELOG.md, so forgetting to bump it fails the build.
+  8. Manual check in Chrome: DevTools > Application > Service workers.
+     Test once with a clean site cache and once upgrading from v3.2.
+Tests
+  - a new deployment is shown on the next reload                   FAILS now
+  - an open page offers to reload when a new version is ready      FAILS now
+  - guard: the app still opens offline
+  (These tests change the server's build marker, so they run one after
+  another in a single worker.)
+Estimate 2–3 h             Difficulty Medium (service-worker bugs are easy to
+                           miss; the manual clean-cache check matters)
+Status   DONE 2026-11-23 (decision D-B7 = implement now). Differences from the
+         plan above:
+           - Step 3: only images use stale-while-revalidate. The page, .js,
+             .css, .php and the manifest are network-first. Reason: with
+             stale JS/CSS, the first load after a deploy could combine new
+             HTML with old app.js. Network-first falls back to the cache when
+             offline or after 4 s (slow school Wi-Fi).
+           - Upgrade from v3.2: the old page has no banner code, so the new
+             worker takes over by itself (skipWaiting) when it finds the old
+             "view-of-the-world-*" cache. The page is NOT reloaded; the next
+             load uses v3.2.1.
+           - The page only reloads after "Tải lại" was pressed, never on its
+             own during an activity.
+           - Banner: bottom-left on desktop, full width at the bottom on
+             phones, hidden while html[data-screen="play"].
+           - Step 7: the version check is a Python test
+             (tests/test_static_integrity.py), run by the existing CI step.
+             It compares sw.js VERSION with the first version number in the
+             first "## " heading of CHANGELOG.md.
+         Tests: the @sw-tagged tests run in their own Playwright project
+         ("service-worker", workers: 1), because they share the test server's
+         build marker. Without this, --repeat-each made them flaky.
+         Extra tests: "Tải lại" switches to the new version; the banner
+         waits until the activity ends.
+
+-------------------------------------------------------------------------------------
+B8. Photo packs fill localStorage                    OUT OF SCOPE -> C2
+-------------------------------------------------------------------------------------
+Not a quick fix: it needs the IndexedDB migration in C2. No tests here.
+
+=====================================================================================
+4. ROUND 8 — RELEASE
+=====================================================================================
+
+  1. All section B tests green (npm test), repeated 3 times to catch flaky
+     timer tests: npx playwright test --repeat-each=3
+  2. Add the tests to CI (.github/workflows/validate.yml):
+       - uses: actions/setup-node@v4 (node 22)
+       - npm ci
+       - npx playwright install --with-deps chromium
+       - npm test
+     Only add this AFTER the fixes, otherwise CI is red.
+  3. CHANGELOG.md: "3.2.1 — bug fixes" listing B1–B13 (without B8).
+  4. sw.js VERSION = "3.2.1" (see B7).
+  5. Real devices (~1 h): Android phone + iPad/iPhone + laptop, preschool and
+     general mode: adult gate, a full daily activity with a break reminder,
+     "Yên hơn", backup/restore, updating from v3.2 to v3.2.1.
+  6. Commit per round (the developer commits and pushes).
+  7. Done 2026-11-23: step 2 (browser-tests job in validate.yml; uploads
+     test-results/ when a test fails).
+  8. Manual service-worker check in Chrome (~10 min):
+     a. Clean install: DevTools > Application > Storage > "Clear site
+        data". Load the app. Service workers shows sw.js "activated"; Cache
+        storage has only "votw-3.2.1". Tick "Offline" in the Network tab
+        and reload: the app still opens.
+     b. Upgrade from v3.2: deploy v3.2 (commit d084648), open it once, then
+        deploy v3.2.1. Reload once: the old "view-of-the-world-v3-2-x10"
+        cache disappears, and the next reload shows v3.2.1 (the
+        "Khu vực người lớn" card in Settings).
+     c. Update banner: with v3.2.1 open, change any file and bump VERSION
+        to e.g. "3.2.1-test" in sw.js (CHANGELOG too, or CI fails). Press
+        "Update" on the service worker in DevTools: the banner appears on
+        Home, not during an activity. "Tải lại" loads the new version.
+        Revert the test version afterwards.
+Estimate 1–1.5 h           Difficulty Easy
+
+=====================================================================================
+5. TEST INVENTORY (tests/section-b.spec.js)
+=====================================================================================
+
+Status on unfixed v3.2: F = fails now (becomes green after the fix),
+G = guard (passes now, must keep passing).
+
+  smoke   G  app loads without script errors
+  B1      F  default break time is shown as selected in Settings
+  B1      F  saving Settings without changes keeps the break reminder on
+  B1      G  stored break time 0 has a matching option
+  B1      G  stored break time 3 has a matching option
+  B1      F  stored break time 4 has a matching option
+  B1      G  stored break time 5 has a matching option
+  B1      G  stored break time 8 has a matching option
+  B2      G  a blocked adult route leaves html[data-screen] on home
+  B2      G  html[data-screen] follows every visited screen
+  B3      F  Settings has an adult-lock option, on by default
+  B3      F  after the Balanced preset, the adult area still needs
+             press-and-hold
+  B12     F  adults can open Settings from home when preschool mode is off
+  B4      F  "Yên hơn" stops narration for the rest of the activity
+  B4      G  "Yên hơn" is temporary: settings unchanged, next activity speaks
+  B5      G  first reminder appears after 3 minutes of play
+  B5      F  a second reminder appears 3 minutes after resuming
+  B5      F  time spent paused does not count towards the reminder
+  B13     F  the reminder waits while the child is using the communication
+             board
+  B6      F  after a deferred reminder, focus returns to the communication
+             button
+  B6      G  closing a single dialog returns focus to its opener
+  B7      F  a new deployment is shown on the next reload
+  B7      F  an open page offers to reload when a new version is ready
+  B7      G  the app still opens offline
+  B9      G  support level high shows 2 groups
+  B9      F  support level medium shows 3 groups
+  B10     F  full backup and progress export use one schema version
+  B10     G  an older v3.1 backup still restores
+  B10     F  a backup from a newer app version is refused and nothing changes
+  B11     F  duplicate item ids in an imported pack become unique
+
+  Total 30: 17 fail now (F), 13 guards (G).
+  New UI element ids the fixes must use (the tests look for them):
+    #adultLockSetting (B3), #appUpdateBanner (B7).
+
+  Changes after the fixes (2026-11-23), 38 tests in total, all green:
+    B9   "medium shows 3 groups" became "medium shows 2 groups" (decision
+         D-B9); added "low shows 2 groups" and "activity info says 2 nhóm".
+    B3   + lock off: the gate button opens the menu without hold
+         + "Khôi phục mặc định" turns the lock back on
+    B4   + "Đang yên lặng" chip shows and turns narration back on
+    B5   + time with the app in the background does not count
+    B7   + "Tải lại" switches to the new version
+         + the update banner never shows during an activity
+         (all B7 tests tagged @sw, run in the "service-worker" project)
+
+=====================================================================================
+6. ESTIMATE SUMMARY
+=====================================================================================
+
+  Round 1  B1, B2, B11            ~30 min     Easy
+  Round 2  B9                     ~45 min     Easy
+  Round 3  B3 + B12               1–1.5 h     Medium
+  Round 4  B4                     30–45 min   Easy
+  Round 5  B5 + B13 + B6          1.5–2 h     Medium
+  Round 6  B10                    45 min–1 h  Easy
+  Round 7  B7                     2–3 h       Medium
+  Round 8  Release + devices      1–1.5 h     Easy
+  ---------------------------------------------------
+  Total                           ~8–10 h (~1–1.5 days with Claude)
+
+=====================================================================================
+7. OPEN DECISIONS (2026-11-20)
+=====================================================================================
+
+  D-B9   Classify: add a third group to each set (content below, re-reviewed
+         later under A1/A5), or change the promise to "2 nhóm"?
+           Thiên nhiên quanh em + Bầu trời (sun, moon, star, cloud)
+           Ký hiệu              + Chữ cái  (A, B, C, D)
+           Đồ dùng quen thuộc   + Đồ chơi  (ball, teddy bear, yo-yo, kite)
+  D-B3   Adult lock: separate setting, on by default for EVERY mode (general
+         mode users now also see press-and-hold), presets never change it?
+         Or a smaller fix: only make the gate button visible in general mode
+         (fixes B12, leaves B3 as is)?
+  D-B7   Service worker: implement now as planned (network-first page,
+         update banner, SKIP_WAITING, CI version check), or hold until the
+         other rounds are released?
+  D-misc B4 "Đang yên lặng" chip; pause the break countdown when the tab is
+         hidden; commit the work so far; add Playwright to CI.
+
+Answers (2026-11-23):
+  D-B9   Change the text to "2 nhóm" (no third group).
+  D-B3   Separate setting, on by default in every mode.
+  D-B7   Implement now.
+  D-misc Chip: yes. Pause on hidden tab: yes. Playwright in CI: yes.
+         Commit: no, the developer commits.
+All are implemented; see each bug's Status line.

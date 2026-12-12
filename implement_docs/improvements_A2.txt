@@ -1,0 +1,97 @@
+GÓC NHÌN QUANH EM — A2: VIETNAMESE READ-ALOUD (LAYER 1)
+Approved: 2026-12-06 (Layer 1 only; Layer 2 "pre-recorded audio" is deferred).
+Based on: proposal A2 of the improvement proposals (implement_docs/improvements.txt,
+kept locally and not pushed until approved).
+
+STATUS (2026-12-06)
+  Done, tests green:  Layer 1 implemented. 10 new browser tests in
+                      tests/a2-voice.spec.js; full suite 48 tests,
+                      CI=true npx playwright test --repeat-each=3 passes.
+  Still to do (developer):
+    - real-device check (section 4);
+    - when released: CHANGELOG heading "Unreleased (3.3.0 ...)" ->
+      "3.3.0 — <date>" (sw.js VERSION is already 3.3.0);
+    - commit and push.
+
+=====================================================================================
+1. PROBLEM
+=====================================================================================
+speak() only set utterance.lang = "vi-VN" and never chose a voice. Many
+browsers then use the system default voice (often English), which reads
+Vietnamese with English pronunciation. Devices without a Vietnamese voice
+have no good voice at all.
+
+=====================================================================================
+2. WHAT LAYER 1 DOES
+=====================================================================================
+  - Reads speechSynthesis.getVoices() and listens for "voiceschanged" (Chrome
+    loads the list asynchronously). Waits up to 2.5 s for the list.
+  - Uses only voices whose lang starts with "vi" ("vi-VN" and Android-style
+    "vi_VN"). "Tự động" ranks: exact vi-VN first, then offline (localService)
+    voices, then by name. Sets utterance.voice explicitly.
+  - A sentence asked for before the list has loaded is spoken as soon as it
+    arrives; a newer sentence replaces an older waiting one.
+  - No Vietnamese voice (or no speech support): the app does not speak.
+    html[data-tts="none"] hides "Nghe" (home) and "Đọc" (play screen); "Đọc"
+    stays for a content pack with its own recorded voice.
+  - Settings → "Chuyển động & âm thanh":
+      "Giọng đọc" dropdown (Tự động + each Vietnamese voice; online voices are
+      marked "(cần mạng)"), a status line ("Đang dùng: …"), and "Nghe thử"
+      (plays a sample with the selected, not yet saved, voice).
+      Without a Vietnamese voice: an explanation and install steps for
+      Windows, Android, iPhone/iPad and Mac; dropdown disabled, "Nghe thử" hidden.
+  - One-time notice (toast) the first time the adult menu opens on a device
+    without a Vietnamese voice (localStorage "votw.voice-notice.v1").
+  - New preference voiceURI ("" = automatic). A saved voice that does not exist
+    on this device (backup from another device) is kept when Settings is saved
+    and "Tự động" is used meanwhile. No data schema change (new field with a
+    default; older backups restore unchanged).
+
+=====================================================================================
+3. DECISIONS AND DEVIATIONS FROM THE PROPOSAL
+=====================================================================================
+  D1  "Tự động" prefers offline voices over online ones, so read-aloud keeps
+      working offline (the app is an offline PWA). Online voices (e.g. Edge's
+      natural voices) can still be chosen by hand; they are often clearer but
+      stop when there is no network.
+  D2  An empty voice list is only treated as "no voice" after 2.5 s, so
+      Chrome's late list does not disable speech by mistake.
+  D3  The proposal's "one-time notice in the adult area" is a one-time toast
+      plus a permanent explanation in Settings (the toast alone is easy to miss).
+  D4  Behaviour change: browsers without speech synthesis used to show
+      "Thiết bị này không hỗ trợ đọc văn bản." as a toast for every sentence;
+      they are now silent like devices without a Vietnamese voice.
+  D5  The communication board still works without a voice (the choice is shown
+      and acted on); only the spoken part is missing.
+  D6  Install steps use the English menu names (2026-12-06, developer's
+      request): devices without a Vietnamese voice usually run in English.
+  D7  Windows finding (developer, 2026-12-06, Windows 11 + Chrome): after
+      Settings → Time & language → Speech → Add voices → Vietnamese, the app
+      found the Vietnamese voice only after every Chrome window was closed and
+      Chrome reopened (the browser reads its voice list once at start;
+      clearing site data does not help). The Windows step names that path,
+      the in-app note says to close the browser fully, and Edge is mentioned
+      as an alternative with online Vietnamese voices.
+
+=====================================================================================
+4. REAL-DEVICE CHECK (developer)
+=====================================================================================
+Headless Chromium has no voices, so the tests fake the voice list. Check on
+real devices, with the device language set to English where possible:
+  1. Windows + Chrome, and Windows + Edge: Settings → Giọng đọc lists the
+     Vietnamese voices; "Nghe thử" sounds Vietnamese; an activity's
+     instruction is read in Vietnamese.
+  2. Android + Chrome: same. If no Vietnamese voice appears, install it
+     following the steps shown in the app, reload, check again.
+  3. iPhone/iPad + Safari (and the installed home-screen app): same.
+  4. A device with no Vietnamese voice: no speech at all, "Nghe"/"Đọc"
+     hidden, install steps visible, the toast appears only the first time.
+  5. Check the install steps shown in the app against the real menus; fix the
+     wording in index.php (#voiceInstallHelp) if a menu name differs.
+
+=====================================================================================
+5. LAYER 2 (DEFERRED)
+=====================================================================================
+Pre-recorded audio for all fixed sentences, with browser TTS (Layer 1) only
+as the fallback for text typed by adults. Depends on A1 (all strings in one
+file). Not started; see the original proposal when it is approved.

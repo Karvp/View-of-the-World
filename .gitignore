@@ -1,6 +1,8 @@
 # Local tooling and dependencies
 node_modules/
 vendor/
+# Self-hosted browser libraries (e.g. MediaPipe for A6) are part of the app.
+!assets/vendor/
 .env
 .env.*
 *.log
@@ -17,5 +19,10 @@ playwright-report/
 test-results/
 coverage/
 *.png
+# Playwright screenshot baselines are committed (A3, C3, C4).
+!tests/**/*-snapshots/**/*.png
 *.webm
 *.mp4
+
+# Python
+__pycache__/

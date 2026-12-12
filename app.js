@@ -4,8 +4,15 @@
   const STORAGE_KEYS = {
     preferences: "votw.preferences.v2",
     progress: "votw.progress.v2",
-    packs: "votw.content-packs.v1"
+    packs: "votw.content-packs.v1",
+    // Set once the adult has seen the "no Vietnamese voice" notice (A2).
+    voiceNotice: "votw.voice-notice.v1"
   };
+
+  // One version number for everything the app stores or exports (progress,
+  // full backup, progress export). Raise it when the stored data format
+  // changes, and add the upgrade step to migrateBackup().
+  const DATA_SCHEMA_VERSION = 4;
 
   const DEFAULT_PREFERENCES = {
     visualMode: "calm",
@@ -13,14 +20,23 @@
     reduceMotion: true,
     sound: false,
     narration: true,
+    // A2: chosen Vietnamese voice (SpeechSynthesisVoice.voiceURI).
+    // "" = automatic: the best Vietnamese voice on this device.
+    voiceURI: "",
     textSize: "1.15",
     largeTargets: true,
     labels: false,
     preschoolMode: true,
+    // Press-and-hold gate for Settings, Progress and Content. Independent of
+    // preschool mode; presets never change it.
+    adultLock: true,
     supportLevel: "high",
     stableDifficulty: true,
     errorlessSupport: true,
     showAdvancedActivities: false,
+    // A6: camera movement games. Off until an adult turns them on; turning
+    // them on downloads the hand-tracking files (~23 MB) for offline use.
+    cameraGames: false,
     pace: "gentle",
     autoHint: true,
     breakMinutes: 4,
@@ -29,7 +45,7 @@
   };
 
   const DEFAULT_PROGRESS = {
-    version: 2.9,
+    version: DATA_SCHEMA_VERSION,
     sessions: [],
     activities: {
       match: { difficulty: 0, sessions: 0, totalHints: 0, lastAccuracy: null },
@@ -37,7 +53,9 @@
       sequence: { difficulty: 0, sessions: 0, totalHints: 0, lastAccuracy: null },
       pattern: { difficulty: 0, sessions: 0, totalHints: 0, lastAccuracy: null },
       classify: { difficulty: 0, sessions: 0, totalHints: 0, lastAccuracy: null },
-      daily: { difficulty: 0, sessions: 0, totalHints: 0, lastAccuracy: null }
+      daily: { difficulty: 0, sessions: 0, totalHints: 0, lastAccuracy: null },
+      bubbles: { difficulty: 0, sessions: 0, totalHints: 0, lastAccuracy: null },
+      reach: { difficulty: 0, sessions: 0, totalHints: 0, lastAccuracy: null }
     }
   };
 
@@ -107,6 +125,30 @@
         "Mình làm thêm một trình tự quen thuộc."
       ]
     },
+    bubbles: {
+      title: "Chạm bong bóng",
+      skill: "Vận động tay • nhìn theo",
+      instruction: "Đưa tay chạm vào bong bóng.",
+      touchInstruction: "Chạm vào bong bóng.",
+      icon: "○",
+      intro: [
+        "Giơ tay lên. Chạm vào bong bóng nhé.",
+        "Có thêm vài bong bóng.",
+        "Chạm bong bóng thật nhẹ nhàng."
+      ]
+    },
+    reach: {
+      title: "Giơ tay chọn",
+      skill: "Chọn bằng cử động tay • việc tiếp theo",
+      instruction: "Đưa tay về phía hình con chọn và giữ yên một chút.",
+      touchInstruction: "Chạm vào hình con chọn.",
+      icon: "✋",
+      intro: [
+        "Nhìn việc đang làm. Đưa tay về phía việc tiếp theo.",
+        "Giữ tay yên một chút để chọn.",
+        "Đưa tay sang trái hoặc sang phải nhé."
+      ]
+    },
     checkin: {
       title: "Mặt cảm xúc",
       skill: "Cảm xúc và nhu cầu",
@@ -123,7 +165,9 @@
     sequence: "sequence",
     pattern: "pattern",
     classify: "classify",
-    checkin: "face"
+    checkin: "face",
+    bubbles: "bubbles",
+    reach: "hand"
   };
 
   const ACTIVITY_SESSION_META = {
@@ -153,7 +197,7 @@
     ],
     classify: [
       ["Thời lượng", "3–5 phút"],
-      ["Lựa chọn", "2–3 nhóm"],
+      ["Lựa chọn", "2 nhóm"],
       ["Tốc độ", "Không đếm ngược"],
       ["Hỗ trợ", "Chỉ nhóm nên thử tiếp"]
     ],
@@ -168,10 +212,47 @@
       ["Lựa chọn", "2–3 mảnh"],
       ["Tốc độ", "Không đếm ngược"],
       ["Hỗ trợ", "Đánh dấu mảnh có thể thử"]
+    ],
+    bubbles: [
+      ["Thời lượng", "2–3 phút"],
+      ["Cách chơi", "Vẫy tay hoặc chạm"],
+      ["Chấm điểm", "Không có lựa chọn sai"],
+      ["Camera", "Xử lý trên thiết bị, không lưu"]
+    ],
+    reach: [
+      ["Thời lượng", "3–5 phút"],
+      ["Lựa chọn", "2 hình, trái và phải"],
+      ["Cách chọn", "Giữ tay yên khoảng 1 giây"],
+      ["Camera", "Xử lý trên thiết bị, không lưu"]
     ]
   };
 
   const ACTIVITY_INFO = {
+    bubbles: {
+      summary: "Vẫy tay trước camera để chạm những bong bóng bay chậm. Không có lựa chọn sai.",
+      needs: ["motor", "socio-emotional"],
+      who: ["Cần vận động giữa các hoạt động", "Thích hiệu ứng nhẹ nhàng", "Đang luyện phối hợp tay – mắt", "Cần hoạt động không có đúng / sai"],
+      about: "Bong bóng lớn bay chậm trên hình camera của trẻ. Trẻ đưa tay chạm vào để làm bong bóng vỡ nhẹ. Không đếm giờ, không báo sai. Camera chỉ bật khi bắt đầu chơi; hình ảnh được xử lý ngay trên thiết bị, không lưu và không gửi đi. Nếu không dùng được camera, trẻ chạm vào bong bóng trên màn hình.",
+      skills: {
+        "Vận động": ["Vận động tay và vai", "Phối hợp tay – mắt", "Vượt qua đường giữa cơ thể"],
+        "Điều hòa": ["Vận động để bình tĩnh lại", "Tham gia không áp lực"]
+      },
+      support: ["Đứng hoặc ngồi cách màn hình khoảng 1–2 m để camera thấy cả hai tay.", "Làm mẫu một lần: giơ tay chạm bong bóng.", "Giữ buổi chơi ngắn (2–3 phút) và nghỉ khi trẻ mệt."],
+      access: ["Camera (tay)", "Cảm ứng / chuột", "Bàn phím", "Quét bằng một nút"]
+    },
+    reach: {
+      summary: "Chọn việc tiếp theo bằng cách đưa tay về phía hình bên trái hoặc bên phải.",
+      needs: ["motor", "routine", "low-choice", "visual"],
+      who: ["Cần 2 lựa chọn lớn", "Thích vận động hơn chạm màn hình", "Đang luyện trình tự sinh hoạt", "Khó chạm chính xác"],
+      about: "Giống “Việc tiếp theo”, nhưng trẻ chọn bằng cử động: đưa tay sang trái hoặc sang phải và giữ yên khoảng 1 giây. Vòng tròn đầy dần cho biết lựa chọn sắp được chọn, nên lướt tay qua không làm chọn nhầm. Vẫn có thể chạm để chọn.",
+      skills: {
+        "Kỹ năng chức năng": ["Theo trình tự quen thuộc", "Chuỗi hoạt động hằng ngày"],
+        "Vận động": ["Đưa tay có chủ đích", "Giữ tư thế trong chốc lát"],
+        "Nhận thức": ["Chọn giữa hai phương án"]
+      },
+      support: ["Cho trẻ thấy hình camera trước: tay con ở đâu, vòng tròn ở đâu.", "Làm mẫu một lần: đưa tay về một bên và giữ yên.", "Nếu trẻ khó giữ tay, cho trẻ chạm màn hình."],
+      access: ["Camera (tay)", "Cảm ứng / chuột", "Bàn phím", "Quét bằng một nút", "Giọng đọc trên thiết bị"]
+    },
     daily: {
       summary: "Luyện trình tự quen thuộc bằng hai lựa chọn lớn và hình cụ thể.",
       needs: ["routine", "low-choice", "visual", "communication"],
@@ -224,7 +305,7 @@
     classify: {
       summary: "Chọn nhóm phù hợp cho một đồ vật bằng nút lớn, không kéo-thả.",
       needs: ["visual", "cognitive"],
-      who: ["Đã quen ghép hình", "Đang luyện nhóm khái niệm cụ thể", "Có thể chọn giữa 2–3 nhóm"],
+      who: ["Đã quen ghép hình", "Đang luyện nhóm khái niệm cụ thể", "Có thể chọn giữa 2 nhóm"],
       about: "Một đồ vật xuất hiện và trẻ chọn nhóm phù hợp. Phần đúng được giữ lại; chế độ gợi ý ít lỗi có thể làm nổi lựa chọn nên thử tiếp.",
       skills: {
         "Nhận thức": ["Phân nhóm", "Hình thành khái niệm cụ thể", "Đưa ra lựa chọn"],
@@ -438,11 +519,16 @@
   let contentPacks = normalizePacks(loadArrayJson(STORAGE_KEYS.packs));
   let session = null;
   let breakTimer = null;
+  let breakDueAt = 0;
+  let breakRemainingMs = 0;
+  let breakReminderPending = false;
   let toastTimer = null;
   let answerFeedbackTimer = null;
   let answerFeedbackHideTimer = null;
   let audioContext = null;
-  let lastFocusedBeforeModal = null;
+  // One entry per open dialog: { modal, opener }. Lets stacked dialogs each
+  // return focus to whatever opened them.
+  const modalFocusStack = [];
   let scanTimer = null;
   let scanIndex = -1;
   let scanTargets = [];
@@ -461,6 +547,9 @@
   let editingPackId = null;
   let dialogResolver = null;
   let dialogPreviousFocus = null;
+  let waitingWorker = null;
+  let appUpdateRequested = false;
+  let appReloading = false;
 
   const els = {};
 
@@ -485,9 +574,54 @@
     updateHome();
     showScreen("home", false);
 
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("sw.js").catch(() => {});
+    initSpeech();
+    initMotion();
+    registerServiceWorker();
+  }
+
+  // B7: a new release installs in the background and waits. The page offers
+  // "Tải lại" (never during an activity); pressing it activates the new
+  // version and reloads.
+  function registerServiceWorker() {
+    if (!("serviceWorker" in navigator)) return;
+    document.getElementById("appUpdateReloadBtn")?.addEventListener("click", applyAppUpdate);
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      // Only reload when the adult asked for it; a silent takeover (upgrade
+      // from v3.2) must not restart a running activity.
+      if (!appUpdateRequested || appReloading) return;
+      appReloading = true;
+      window.location.reload();
+    });
+    navigator.serviceWorker.register("sw.js").then((registration) => {
+      if (registration.waiting && navigator.serviceWorker.controller) offerAppUpdate(registration.waiting);
+      registration.addEventListener("updatefound", () => {
+        const worker = registration.installing;
+        worker?.addEventListener("statechange", () => {
+          if (worker.state === "installed" && navigator.serviceWorker.controller) offerAppUpdate(worker);
+        });
+      });
+    }).catch(() => {});
+  }
+
+  function offerAppUpdate(worker) {
+    waitingWorker = worker;
+    syncUpdateBanner();
+  }
+
+  function syncUpdateBanner() {
+    const banner = document.getElementById("appUpdateBanner");
+    if (!banner) return;
+    const playing = document.documentElement.dataset.screen === "play";
+    banner.hidden = !waitingWorker || playing;
+  }
+
+  function applyAppUpdate() {
+    if (!waitingWorker || waitingWorker.state === "redundant") {
+      window.location.reload();
+      return;
     }
+    appUpdateRequested = true;
+    waitingWorker.postMessage({ type: "SKIP_WAITING" });
   }
 
   function cacheElements() {
@@ -535,6 +669,7 @@
     els.adultHoldBtn = document.getElementById("adultHoldBtn");
     els.adultHoldProgress = document.getElementById("adultHoldProgress");
     els.adultMenu = document.getElementById("adultMenu");
+    els.voiceSetting = document.getElementById("voiceSetting");
     els.packSourceInput = document.getElementById("packSourceInput");
     els.symbolPackField = document.getElementById("symbolPackField");
     els.photoPackField = document.getElementById("photoPackField");
@@ -562,7 +697,7 @@
     document.querySelectorAll("[data-route]").forEach((button) => {
       button.addEventListener("click", () => {
         const route = button.dataset.route;
-        if (button.dataset.adultRoute && preferences.preschoolMode && !isAdultUnlocked()) {
+        if (button.dataset.adultRoute && !adultAccessOpen()) {
           openAdultGate(route);
           return;
         }
@@ -604,6 +739,7 @@
       }
       dialogPreviousFocus = null;
       resolver?.(accepted);
+      window.setTimeout(flushPendingBreakReminder, 0);
     };
 
     els.appDialogCancelBtn.addEventListener("click", () => finish(false));
@@ -653,6 +789,9 @@
   function syncModalState() {
     const anyOpen = Boolean(document.querySelector(".modal-backdrop:not([hidden])"));
     document.body.classList.toggle("has-modal", anyOpen);
+    // Every dialog (pause, break reminder, communication board, confirm…)
+    // turns the camera off while it is open.
+    syncMotion();
   }
 
   function openAppDialog({
@@ -778,7 +917,7 @@
 
     document.querySelectorAll("[data-adult-destination]").forEach((button) => {
       button.addEventListener("click", () => {
-        if (!isAdultUnlocked()) return;
+        if (!adultAccessOpen()) return;
         touchAdultAccess();
         const destination = button.dataset.adultDestination;
         closeAdultGate();
@@ -803,12 +942,19 @@
     return Date.now() < adultUnlockedUntil;
   }
 
+  // True when an adult may enter the adult area right now: the lock is off,
+  // or it was unlocked with press-and-hold in the last few minutes.
+  function adultAccessOpen() {
+    return !preferences.adultLock || isAdultUnlocked();
+  }
+
   function isAdultScreenActive() {
     const active = document.querySelector("[data-screen].is-active")?.dataset.screen;
     return ["progress", "guide", "packs", "settings"].includes(active);
   }
 
   function touchAdultAccess() {
+    if (!preferences.adultLock) return;
     if (!isAdultUnlocked() && adultUnlockedUntil !== 0) return;
     adultUnlockedUntil = Date.now() + 5 * 60 * 1000;
     if (adultIdleTimer) window.clearTimeout(adultIdleTimer);
@@ -820,29 +966,40 @@
     adultUnlockedUntil = 0;
     if (adultIdleTimer) window.clearTimeout(adultIdleTimer);
     adultIdleTimer = null;
+    if (!preferences.adultLock) {
+      // The lock was turned off while unlocked: nothing to lock any more.
+      syncAdultAccessUI();
+      return;
+    }
     syncAdultAccessUI();
     if (returnHome && isAdultScreenActive()) showScreen("home");
     if (notify) showToast("Khu vực người lớn đã được khóa.", "info");
   }
 
   function openAdultGate(route = null) {
-    if (!preferences.preschoolMode) {
-      if (route) showScreen(route);
+    // Lock off: a route opens directly; the gate button shows the menu with
+    // no press-and-hold.
+    if (!preferences.adultLock && route) {
+      showScreen(route);
       return;
     }
     pendingAdultRoute = route;
-    lastFocusedBeforeModal = document.activeElement;
+    if (els.adultGateModal.hidden) rememberFocus(els.adultGateModal);
     els.adultGateModal.hidden = false;
-    if (isAdultUnlocked()) showAdultMenu();
-    else resetAdultGateView();
-    els.adultHoldBtn?.focus();
+    if (adultAccessOpen()) {
+      showAdultMenu();
+      els.adultMenu?.querySelector("button")?.focus();
+    } else {
+      resetAdultGateView();
+      els.adultHoldBtn?.focus();
+    }
   }
 
   function closeAdultGate() {
     cancelAdultHold(false);
     els.adultGateModal.hidden = true;
     pendingAdultRoute = null;
-    if (lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === "function") lastFocusedBeforeModal.focus();
+    restoreFocus(els.adultGateModal);
   }
 
   function resetAdultGateView() {
@@ -884,18 +1041,33 @@
   }
 
   function showAdultMenu() {
-    document.getElementById("adultGateTitle").textContent = "Đã mở khu vực người lớn";
-    document.getElementById("adultGateHelp").textContent = "Chọn nơi bạn muốn quản lý. Khu vực này sẽ tự khóa lại sau một lúc.";
+    const locked = preferences.adultLock;
+    document.getElementById("adultGateTitle").textContent = locked ? "Đã mở khu vực người lớn" : "Bạn muốn mở phần nào?";
+    document.getElementById("adultGateHelp").textContent = locked
+      ? "Chọn nơi bạn muốn quản lý. Khu vực này sẽ tự khóa lại sau một lúc."
+      : "Chọn nơi bạn muốn quản lý. Khóa đang tắt; có thể bật lại trong Cài đặt.";
+    const lockNow = document.getElementById("adultLockNowBtn");
+    if (lockNow) lockNow.hidden = !locked;
+    const note = document.querySelector(".adult-unlock-note");
+    if (note) note.hidden = !locked;
     els.adultHoldBtn.hidden = true;
     els.adultMenu.hidden = false;
+    showVoiceNoticeOnce();
   }
 
   function syncAdultAccessUI() {
-    const unlocked = isAdultUnlocked();
-    document.documentElement.dataset.adultUnlocked = unlocked ? "true" : "false";
+    // CSS reads data-adult-unlocked to decide which adult entry points are
+    // visible; with the lock off the area counts as always open.
+    const unlocked = adultAccessOpen();
+    const html = document.documentElement;
+    html.dataset.adultUnlocked = unlocked ? "true" : "false";
+    html.dataset.adultLock = preferences.adultLock ? "on" : "off";
     if (els.adultGateBtn) {
-      els.adultGateBtn.setAttribute("aria-label", unlocked ? "Quản lý hoặc khóa khu vực người lớn" : "Mở khu vực người lớn");
-      els.adultGateBtn.title = unlocked ? "Khu vực người lớn đang mở" : "Mở khu vực người lớn";
+      const label = !preferences.adultLock
+        ? "Mở khu vực người lớn"
+        : (unlocked ? "Quản lý hoặc khóa khu vực người lớn" : "Mở khu vực người lớn");
+      els.adultGateBtn.setAttribute("aria-label", label);
+      els.adultGateBtn.title = preferences.adultLock && unlocked ? "Khu vực người lớn đang mở" : "Mở khu vực người lớn";
     }
   }
 
@@ -935,7 +1107,7 @@
 
   function renderAdultGameCatalog(filter = "all") {
     if (!els.adultGameCatalog) return;
-    const order = ["daily", "checkin", "match", "focus", "classify", "sequence", "pattern"];
+    const order = ["daily", "checkin", "match", "focus", "classify", "sequence", "pattern", "bubbles", "reach"];
     const cards = order.filter((type) => {
       const info = ACTIVITY_INFO[type];
       return info && (filter === "all" || info.needs.includes(filter));
@@ -979,6 +1151,7 @@
             </div>
           </section>
 
+          ${isMotionActivity(type) && !preferences.cameraGames ? `<p class="catalog-off-note">Đang tắt · bật trong Cài đặt → Trò chơi dùng camera.</p>` : ""}
           <button class="secondary-button" type="button" data-game-info="${escapeHtml(type)}">Xem đầy đủ thông tin</button>
         </article>
       `;
@@ -1010,22 +1183,32 @@
       `).join("");
     }
 
+    const startButton = document.getElementById("startFromGameInfoBtn");
+    if (startButton) {
+      const cameraOff = isMotionActivity(type) && !preferences.cameraGames;
+      startButton.disabled = cameraOff;
+      startButton.textContent = cameraOff ? "Bật trong Cài đặt trước" : "Chơi hoạt động này";
+    }
+
+    if (els.gameInfoModal.hidden) rememberFocus(els.gameInfoModal);
     els.gameInfoModal.hidden = false;
-    lastFocusedBeforeModal = document.activeElement;
     document.getElementById("closeGameInfoBtn")?.focus();
   }
 
   function closeGameInfo() {
     if (!els.gameInfoModal) return;
     els.gameInfoModal.hidden = true;
-    if (lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === "function") lastFocusedBeforeModal.focus();
+    restoreFocus(els.gameInfoModal);
+    flushPendingBreakReminder();
   }
 
   function bindSettings() {
     document.getElementById("saveSettingsBtn").addEventListener("click", () => {
+      const cameraGamesWereOn = preferences.cameraGames;
       preferences = readSettingsForm();
       saveJson(STORAGE_KEYS.preferences, preferences);
       applyPreferences();
+      syncMotionDataWithPreference(cameraGamesWereOn);
       updateHome();
       showToast("Đã lưu cách chơi trên thiết bị này.", "success");
       showScreen("home");
@@ -1041,8 +1224,10 @@
         cancelLabel: "Giữ cài đặt hiện tại"
       });
       if (!confirmed) return;
+      const cameraGamesWereOn = preferences.cameraGames;
       preferences = { ...DEFAULT_PREFERENCES };
       saveJson(STORAGE_KEYS.preferences, preferences);
+      syncMotionDataWithPreference(cameraGamesWereOn);
       applyPreferences();
       syncSettingsForm();
       updateHome();
@@ -1060,6 +1245,21 @@
     document.getElementById("communicationBtn").addEventListener("click", openCommunicationBoard);
     els.homeCommunicationBtn?.addEventListener("click", openCommunicationBoard);
     document.getElementById("resumeBtn").addEventListener("click", closePause);
+    document.getElementById("quietModeChip")?.addEventListener("click", () => {
+      if (session) session.quiet = false;
+      syncQuietChip();
+      document.getElementById("communicationBtn")?.focus();
+    });
+    // The break reminder counts only time the app is actually in front of
+    // the child: stop the countdown while the tab/app is in the background.
+    document.addEventListener("visibilitychange", () => {
+      syncMotion();
+      if (document.hidden) {
+        pauseBreakCountdown();
+      } else if (els.pauseModal.hidden && document.getElementById("playScreen").classList.contains("is-active")) {
+        startBreakCountdown();
+      }
+    });
     document.getElementById("finishFromPauseBtn").addEventListener("click", () => {
       closePause();
       endActivityEarly();
@@ -1273,11 +1473,14 @@
   }
 
   function showScreen(name, focus = true) {
-    document.documentElement.dataset.screen = name;
-    if (["progress", "guide", "packs", "settings"].includes(name) && preferences.preschoolMode && !isAdultUnlocked()) {
+    if (["progress", "guide", "packs", "settings"].includes(name) && !adultAccessOpen()) {
       openAdultGate(name);
       return;
     }
+    // Set only after the gate check, so a blocked route never leaves
+    // html[data-screen] pointing at a screen that is not shown.
+    document.documentElement.dataset.screen = name;
+    syncUpdateBanner();
     syncAdultAccessUI();
     document.querySelectorAll("[data-screen]").forEach((screen) => {
       screen.classList.toggle("is-active", screen.dataset.screen === name);
@@ -1292,8 +1495,9 @@
     if (name === "packs") { touchAdultAccess(); renderContentPacks(); }
     if (name === "settings") { touchAdultAccess(); syncSettingsForm(); }
     if (name === "home") updateHome();
-    if (name === "play") scheduleScanRefresh();
+    if (name === "play") { scheduleScanRefresh(); syncQuietChip(); }
     else stopSwitchScan();
+    syncMotion();
 
     if (focus) {
       requestAnimationFrame(() => {
@@ -1367,9 +1571,12 @@
       : (session?.customPack ? `Gói gia đình • ${meta.skill}` : meta.skill);
     els.gameInstruction.textContent = session?.customPack
       ? (preferences.preschoolMode ? `${meta.instruction}` : `Chơi với gói “${session.customPack.title}”. ${meta.instruction}`)
-      : meta.instruction;
+      : (isMotionActivity(type) && !preferences.cameraGames ? meta.touchInstruction : meta.instruction);
     els.difficultyChip.textContent = type === "checkin" ? "Không chấm điểm" : difficultyLabel(session?.roundDifficulty ?? 0);
     updatePictureRoutine(type === "checkin" ? "play" : "listen");
+    // A recorded pack voice still works without a Vietnamese TTS voice, so the
+    // "Đọc" button stays visible for such packs (see dialog-system.css).
+    document.getElementById("playScreen").toggleAttribute("data-recorded-voice", Boolean(session?.customPack?.voiceData));
     if (session?.customPack?.voiceData) playVoiceData(session.customPack.voiceData);
     else if (preferences.narration) speak(els.gameInstruction.textContent);
     renderMissionProgress();
@@ -1428,7 +1635,7 @@
     updatePictureRoutine("play");
     renderMissionProgress();
     els.difficultyChip.textContent = difficultyLabel(session.roundDifficulty);
-    setPlaySupports({ hint: true, preview: session.type === "match", easier: session.roundDifficulty > 0, skip: true });
+    setPlaySupports({ hint: session.type !== "bubbles", preview: session.type === "match", easier: session.roundDifficulty > 0, skip: true });
     els.supportText.textContent = preferences.preschoolMode ? "Cần giúp? Con có thể xem mẫu, xin chỉ giúp hoặc nghỉ." : "Cần giúp? Bạn có thể xin gợi ý, chọn nhẹ hơn hoặc kết thúc phần này.";
 
     if (session.type === "match") setupMatchRound();
@@ -1436,8 +1643,10 @@
     if (session.type === "sequence") setupSequenceRound();
     if (session.type === "pattern") setupPatternRound();
     if (session.type === "classify") setupClassifyRound();
-    if (session.type === "daily") setupDailyRound();
+    if (session.type === "daily" || session.type === "reach") setupDailyRound();
+    if (session.type === "bubbles") setupBubblesRound();
     scheduleScanRefresh();
+    syncMotion();
     bringPlayContextIntoView();
   }
 
@@ -1887,6 +2096,8 @@
   function renderDailyRound() {
     const round = session.current;
     if (!round || round.mode !== "daily") return;
+    // "Giơ tay chọn" uses the same rounds with a camera stage around them.
+    if (session.type === "reach") { renderReachRound(); return; }
     const wrap = document.createElement("div");
     wrap.className = "daily-wrap";
     wrap.innerHTML = `
@@ -2185,6 +2396,7 @@
   function showRoundBreak(skipped) {
     session.phase = "break";
     session.current = null;
+    syncMotion();
     updatePictureRoutine("rest");
     renderMissionProgress();
     setPlaySupports({ hint: false, preview: false, easier: false, skip: false });
@@ -2226,6 +2438,7 @@
   function finishSession() {
     clearBreakTimer();
     session.phase = "complete";
+    syncMotion();
     updatePictureRoutine("done");
     const endedAt = Date.now();
     const completedRounds = session.rounds.filter((round) => !round.skipped);
@@ -2334,6 +2547,13 @@
     els.previewBtn.hidden = !preview;
     els.easierBtn.hidden = !easier;
     els.skipRoundBtn.hidden = !skip;
+    // The CSS lays the visible buttons out evenly: one row when there is
+    // room, otherwise pairs with an odd last button across the whole row.
+    const bar = els.skipRoundBtn.parentElement;
+    const visible = [...bar.children].filter((button) => !button.hidden);
+    bar.dataset.count = String(visible.length);
+    bar.style.setProperty("--support-count", String(Math.max(1, visible.length)));
+    [...bar.children].forEach((button) => button.classList.toggle("is-last-visible", button === visible.at(-1)));
   }
 
   function renderCheckinFeelings() {
@@ -2459,7 +2679,10 @@
 
   function endActivityEarly() {
     clearBreakTimer();
-    if (els.communicationModal) els.communicationModal.hidden = true;
+    if (els.communicationModal) {
+      els.communicationModal.hidden = true;
+      forgetFocus(els.communicationModal);
+    }
     session = null;
     closePause();
     showScreen("home");
@@ -2489,10 +2712,15 @@
       sequence: ["Đi theo thứ tự", "Trình tự"],
       pattern: ["Mảnh còn thiếu", "Quy luật trực quan"],
       classify: ["Về đúng nhà", "Phân nhóm"],
-      daily: ["Việc tiếp theo", "Trình tự sinh hoạt"]
+      daily: ["Việc tiếp theo", "Trình tự sinh hoạt"],
+      bubbles: ["Chạm bong bóng", "Vận động tay"],
+      reach: ["Giơ tay chọn", "Chọn bằng cử động tay"]
     };
 
-    els.skillProgressList.innerHTML = Object.entries(progress.activities).map(([key, activity]) => {
+    // Camera games only appear once they are turned on or have been played.
+    const shownActivities = Object.entries(progress.activities)
+      .filter(([key, activity]) => !isMotionActivity(key) || preferences.cameraGames || activity.sessions > 0);
+    els.skillProgressList.innerHTML = shownActivities.map(([key, activity]) => {
       const [title, dimension] = labels[key] || [key, "Hoạt động"];
       const recent = [...sessions].reverse().find((item) => item.activity === key);
       const supportCount = recent?.supports
@@ -2525,7 +2753,17 @@
     }).join("") : `<div class="recent-item"><div><strong>Chưa có buổi chơi</strong><p>Khi trẻ hoàn thành một hoạt động, thông tin tóm tắt sẽ xuất hiện ở đây.</p></div></div>`;
   }
 
+  // Which home cards are visible depends on settings (advanced activities,
+  // camera games); mark the last one when their number is odd (see CSS).
+  function updateHomeGridBalance() {
+    const cards = [...document.querySelectorAll(".child-activity-grid > .activity-card")];
+    cards.forEach((card) => card.classList.remove("is-odd-last"));
+    const visible = cards.filter((card) => !card.hidden && getComputedStyle(card).display !== "none");
+    if (visible.length % 2 === 1) visible.at(-1).classList.add("is-odd-last");
+  }
+
   function updateHome() {
+    updateHomeGridBalance();
     const total = progress.sessions.length;
     const stage = total === 0 ? 0 : total < 2 ? 1 : total < 4 ? 2 : 3;
     const labels = ["Mới bắt đầu", "Đã nảy mầm", "Đang xanh lên", "Đang nở hoa"];
@@ -2589,17 +2827,24 @@
       reduceMotion: document.getElementById("reduceMotionSetting").checked,
       sound: document.getElementById("soundSetting").checked,
       narration: document.getElementById("narrationSetting").checked,
+      voiceURI: els.voiceSetting?.value || "",
       textSize: document.getElementById("textSizeSetting").value,
       largeTargets: document.getElementById("largeTargetsSetting").checked,
       preschoolMode: document.getElementById("preschoolModeSetting").checked,
+      adultLock: document.getElementById("adultLockSetting").checked,
       supportLevel: document.getElementById("supportLevelSetting").value,
       stableDifficulty: document.getElementById("stableDifficultySetting").checked,
       errorlessSupport: document.getElementById("errorlessSupportSetting").checked,
       showAdvancedActivities: document.getElementById("showAdvancedActivitiesSetting").checked,
+      cameraGames: document.getElementById("cameraGamesSetting").checked,
       labels: document.getElementById("labelsSetting").checked,
       pace: document.getElementById("paceSetting").value,
       autoHint: document.getElementById("autoHintSetting").checked,
-      breakMinutes: Number(document.getElementById("breakSetting").value),
+      // An empty dropdown (stored value with no matching option) must not turn
+      // the reminder off: keep the current value instead of saving Number("") = 0.
+      breakMinutes: document.getElementById("breakSetting").value === ""
+        ? preferences.breakMinutes
+        : Number(document.getElementById("breakSetting").value),
       switchScanning: document.getElementById("switchScanningSetting").checked,
       scanSpeed: Number(document.getElementById("scanSpeedSetting").value)
     };
@@ -2612,13 +2857,17 @@
     document.getElementById("reduceMotionSetting").checked = preferences.reduceMotion;
     document.getElementById("soundSetting").checked = preferences.sound;
     document.getElementById("narrationSetting").checked = preferences.narration;
+    renderVoiceOptions(preferences.voiceURI);
     document.getElementById("textSizeSetting").value = preferences.textSize;
     document.getElementById("largeTargetsSetting").checked = preferences.largeTargets;
     document.getElementById("preschoolModeSetting").checked = Boolean(preferences.preschoolMode);
+    document.getElementById("adultLockSetting").checked = preferences.adultLock !== false;
     document.getElementById("supportLevelSetting").value = preferences.supportLevel || "high";
     document.getElementById("stableDifficultySetting").checked = preferences.stableDifficulty !== false;
     document.getElementById("errorlessSupportSetting").checked = preferences.errorlessSupport !== false;
     document.getElementById("showAdvancedActivitiesSetting").checked = Boolean(preferences.showAdvancedActivities);
+    document.getElementById("cameraGamesSetting").checked = Boolean(preferences.cameraGames);
+    syncMotionDataStatus();
     document.getElementById("labelsSetting").checked = preferences.labels;
     document.getElementById("paceSetting").value = preferences.pace;
     document.getElementById("autoHintSetting").checked = preferences.autoHint;
@@ -2651,6 +2900,8 @@
     html.dataset.audience = preferences.preschoolMode ? "preschool" : "general";
     html.dataset.support = preferences.supportLevel || "high";
     html.dataset.advanced = preferences.showAdvancedActivities ? "show" : "hide";
+    html.dataset.cameraGames = preferences.cameraGames ? "on" : "off";
+    updateHomeGridBalance();
     html.style.setProperty("--font-scale", preferences.textSize);
 
     if (els.visualModeChip) els.visualModeChip.innerHTML = `${iconMarkup("eye", "ui-icon status-chip-icon")} ${preferences.visualMode === "calm" ? "Dịu" : "Tươi"}`;
@@ -2660,22 +2911,101 @@
     scheduleScanRefresh();
   }
 
+  // Break reminder: counts only time actually spent playing. The countdown
+  // pauses while the pause dialog is open and starts again on resume, so a
+  // reminder comes every N minutes of play.
+  function breakIntervalMs() {
+    return (preferences.breakMinutes || 0) * 60 * 1000;
+  }
+
+  // B4: shows "Đang yên lặng · Bật tiếng" in the play bar while "Yên hơn"
+  // is active, so an adult can see why the app is silent and undo it.
+  function syncQuietChip() {
+    const chip = document.getElementById("quietModeChip");
+    if (chip) chip.hidden = !session?.quiet;
+  }
+
   function scheduleBreakReminder() {
     clearBreakTimer();
-    if (!preferences.breakMinutes || !session) return;
-    breakTimer = window.setTimeout(() => {
-      if (!session || session.type === "checkin") return;
-      openPause(true);
-    }, preferences.breakMinutes * 60 * 1000);
+    if (!breakIntervalMs() || !session) return;
+    breakRemainingMs = breakIntervalMs();
+    startBreakCountdown();
+  }
+
+  function startBreakCountdown() {
+    if (breakTimer || !session || breakRemainingMs <= 0) return;
+    breakDueAt = Date.now() + breakRemainingMs;
+    breakTimer = window.setTimeout(onBreakDue, breakRemainingMs);
+  }
+
+  function pauseBreakCountdown() {
+    if (!breakTimer) return;
+    window.clearTimeout(breakTimer);
+    breakTimer = null;
+    breakRemainingMs = Math.max(0, breakDueAt - Date.now());
   }
 
   function clearBreakTimer() {
     if (breakTimer) window.clearTimeout(breakTimer);
     breakTimer = null;
+    breakRemainingMs = 0;
+    breakReminderPending = false;
+  }
+
+  function onBreakDue() {
+    breakTimer = null;
+    if (!session || session.type === "checkin") return;
+    breakRemainingMs = breakIntervalMs();
+    // A child using the communication board (or any other dialog) is never
+    // interrupted: hold the reminder until that dialog closes.
+    const otherDialogOpen = (els.communicationModal && !els.communicationModal.hidden)
+      || (els.appDialog && !els.appDialog.hidden)
+      || (els.gameInfoModal && !els.gameInfoModal.hidden);
+    if (otherDialogOpen) {
+      breakReminderPending = true;
+      return;
+    }
+    openPause(true);
+  }
+
+  function flushPendingBreakReminder() {
+    if (!breakReminderPending) return;
+    const playActive = Boolean(session) && document.getElementById("playScreen").classList.contains("is-active");
+    const anyDialogOpen = Boolean(document.querySelector(".modal-backdrop:not([hidden])"));
+    if (!playActive) { breakReminderPending = false; return; }
+    if (anyDialogOpen) return;
+    breakReminderPending = false;
+    openPause(true);
+  }
+
+  function rememberFocus(modal) {
+    forgetFocus(modal);
+    modalFocusStack.push({ modal, opener: document.activeElement });
+  }
+
+  function forgetFocus(modal) {
+    const index = modalFocusStack.findIndex((entry) => entry.modal === modal);
+    if (index !== -1) modalFocusStack.splice(index, 1);
+  }
+
+  function canReceiveFocus(element) {
+    return Boolean(element) && element !== document.body && element.isConnected
+      && typeof element.focus === "function" && element.getClientRects().length > 0
+      && !element.closest("[hidden]");
+  }
+
+  function restoreFocus(modal) {
+    const index = modalFocusStack.findIndex((entry) => entry.modal === modal);
+    if (index === -1) return;
+    const [entry] = modalFocusStack.splice(index, 1);
+    const candidates = [entry.opener, ...modalFocusStack.map((item) => item.opener).reverse(), els.mainContent];
+    candidates.find(canReceiveFocus)?.focus({ preventScroll: true });
   }
 
   function openPause(fromReminder = false) {
-    lastFocusedBeforeModal = document.activeElement;
+    if (els.pauseModal.hidden) rememberFocus(els.pauseModal);
+    pauseBreakCountdown();
+    breakReminderPending = false;
     updatePictureRoutine("rest");
     els.pauseModal.hidden = false;
     scheduleScanRefresh();
@@ -2691,24 +3021,765 @@
     else if (session?.phase === "intro") updatePictureRoutine("listen");
     else if (session?.phase === "break") updatePictureRoutine("rest");
     scheduleScanRefresh();
-    if (lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === "function") lastFocusedBeforeModal.focus();
+    restoreFocus(els.pauseModal);
+    if (document.getElementById("playScreen").classList.contains("is-active")) startBreakCountdown();
+  }
+
+  // ---------------------------------------------------------------------
+  // A6 Phase 2a: camera movement games ("Chạm bong bóng", "Giơ tay chọn").
+  // Hand tracking runs on the device (MediaPipe, self-hosted). The camera is
+  // on only while a camera round is being played with no dialog open and the
+  // app visible; the live mirrored preview is always shown while it is on.
+  // Every camera game can also be played by touch.
+  // See implement_docs/improvements_A6_phase2.txt.
+  // ---------------------------------------------------------------------
+  const MOTION_VENDOR = "assets/vendor/mediapipe";
+  const MOTION_ASSETS = {
+    // Must match MOTION_CACHE in sw.js (checked by tests/test_static_integrity.py).
+    cacheName: "votw-motion-1.3.0",
+    cachePrefix: "votw-motion-",
+    scripts: ["motion/camera.js", "motion/hand-tracker.js", "motion/motion-input.js"],
+    paths: {
+      bundle: `${MOTION_VENDOR}/tasks-vision-1.3.0/vision_bundle.js`,
+      wasm: `${MOTION_VENDOR}/tasks-vision-1.3.0/wasm`,
+      model: `${MOTION_VENDOR}/models/hand_landmarker-float16-v1.task`
+    },
+    // Downloaded when an adult turns camera games on. Sizes drive the progress bar.
+    files: [
+      { path: `${MOTION_VENDOR}/tasks-vision-1.3.0/vision_bundle.js`, bytes: 155834 },
+      { path: `${MOTION_VENDOR}/tasks-vision-1.3.0/wasm/vision_wasm_internal.js`, bytes: 336957 },
+      { path: `${MOTION_VENDOR}/tasks-vision-1.3.0/wasm/vision_wasm_internal.wasm`, bytes: 14936533 },
+      { path: `${MOTION_VENDOR}/models/hand_landmarker-float16-v1.task`, bytes: 7819105 }
+    ]
+  };
+  const MOTION_FPS = 15;
+  const MOTION_RECORD_LIMIT_MS = 60000;
+  // Adults tuning detection open the app with ?motion-debug=1: hand points,
+  // frame rate and the "Ghi tọa độ" (record coordinates) button appear.
+  const MOTION_DEBUG = new URLSearchParams(window.location.search).get("motion-debug") === "1";
+  const BUBBLE_COLORS = 4;
+
+  const motionRun = { controller: null, video: null, failedVideo: null, token: 0 };
+  const motionData = { state: "unknown", progress: 0, running: null };
+  const motionRecording = { frames: null, startedAt: 0 };
+  let motionScriptsPromise = null;
+
+  function isMotionActivity(type) {
+    return type === "bubbles" || type === "reach";
+  }
+
+  function loadMotionScripts() {
+    if (!motionScriptsPromise) {
+      motionScriptsPromise = MOTION_ASSETS.scripts.reduce((chain, src) => chain.then(() => new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        // Same release version as the page's own scripts (see index.php).
+        script.src = `${src}?v=${encodeURIComponent(document.documentElement.dataset.appVersion || "dev")}`;
+        script.addEventListener("load", () => resolve(), { once: true });
+        script.addEventListener("error", () => reject(Object.assign(new Error(`load ${src}`), { code: "model" })), { once: true });
+        document.head.appendChild(script);
+      })), Promise.resolve()).catch((error) => {
+        motionScriptsPromise = null;
+        throw error;
+      });
+    }
+    return motionScriptsPromise;
+  }
+
+  function currentMotionStage() {
+    return els.gameArea?.querySelector("[data-motion-stage]") || null;
+  }
+
+  function motionShouldRun() {
+    return Boolean(
+      preferences.cameraGames
+      && session && isMotionActivity(session.type)
+      && session.phase === "playing" && session.current
+      && document.getElementById("playScreen")?.classList.contains("is-active")
+      && !document.querySelector(".modal-backdrop:not([hidden])")
+      && document.visibilityState === "visible"
+      && currentMotionStage()
+    );
+  }
+
+  // Single place that decides whether the camera is on. Called whenever the
+  // screen, round, dialogs or app visibility change.
+  function syncMotion() {
+    if (!els.gameArea) return;
+    const video = motionShouldRun() ? currentMotionStage().querySelector("video") : null;
+    if (motionRun.video && motionRun.video !== video) stopMotion();
+    if (video && !motionRun.video && motionRun.failedVideo !== video) startMotion(video);
+  }
+
+  function stopMotion() {
+    motionRun.token += 1;
+    motionRun.controller?.stop();
+    const stage = motionRun.video?.closest("[data-motion-stage]");
+    motionRun.controller = null;
+    motionRun.video = null;
+    if (stage && stage.dataset.motionState !== "error") setMotionStageState(stage, "off");
+    stopMotionRecording(false);
+  }
+
+  async function startMotion(video) {
+    const token = ++motionRun.token;
+    const stage = video.closest("[data-motion-stage]");
+    motionRun.video = video;
+    setMotionStageState(stage, "starting");
+    try {
+      await loadMotionScripts();
+      if (token !== motionRun.token) return;
+      const controller = window.VotwMotion.startTracking({
+        video,
+        paths: MOTION_ASSETS.paths,
+        fps: MOTION_FPS,
+        onHands: (hands, info) => { if (token === motionRun.token) onMotionHands(hands, info); },
+        // The camera can be on while the model is still loading: show the
+        // preview and the "Camera đang bật" badge from that moment on.
+        onState: (state) => { if (state === "camera" && token === motionRun.token) setMotionStageState(stage, "camera"); }
+      });
+      motionRun.controller = controller;
+      await controller.ready;
+      if (token !== motionRun.token) { controller.stop(); return; }
+      setMotionStageState(stage, "tracking");
+    } catch (error) {
+      if (token !== motionRun.token) return;
+      motionRun.controller?.stop();
+      motionRun.controller = null;
+      motionRun.video = null;
+      // Do not ask again for this round; the next round tries again.
+      motionRun.failedVideo = video;
+      setMotionStageState(stage, "error", error?.code || "failed");
+    }
+  }
+
+  const MOTION_ERROR_TEXT = {
+    denied: "Trình duyệt chưa cho dùng camera. Người lớn có thể cho phép trong cài đặt của trình duyệt.",
+    "no-camera": "Không tìm thấy camera, hoặc camera đang được ứng dụng khác dùng.",
+    unsupported: "Trình duyệt này không dùng được camera.",
+    model: "Chưa tải được dữ liệu camera. Hãy kết nối mạng rồi thử lại.",
+    failed: "Không bật được camera."
+  };
+
+  function setMotionStageState(stage, state, code = "") {
+    if (!stage) return;
+    stage.dataset.motionState = state;
+    const status = stage.querySelector(".motion-status");
+    if (state === "error") {
+      if (status) status.textContent = `${MOTION_ERROR_TEXT[code] || MOTION_ERROR_TEXT.failed} Con vẫn có thể chạm để chơi.`;
+      if (session && isMotionActivity(session.type)) els.gameInstruction.textContent = ACTIVITY_META[session.type].touchInstruction;
+    } else if (status) {
+      status.textContent = state === "starting" ? "Đang bật camera…" : (state === "camera" ? "Đang chuẩn bị nhận diện bàn tay…" : "");
+    }
+    if (state !== "tracking") stage.querySelector(".motion-hands")?.replaceChildren();
+  }
+
+  function createMotionStage(kind) {
+    const stage = document.createElement("div");
+    stage.className = `motion-stage motion-stage--${kind}`;
+    stage.dataset.motionStage = kind;
+    stage.dataset.motionState = preferences.cameraGames ? "off" : "touch";
+    stage.innerHTML = `
+      <div class="motion-view">
+        <video class="motion-video" muted playsinline aria-hidden="true"></video>
+        ${kind === "bubbles" ? `<div class="bubble-layer"></div>` : ""}
+        <div class="motion-hands" aria-hidden="true"></div>
+        <span class="motion-badge"><span class="motion-badge-dot" aria-hidden="true"></span>Camera đang bật</span>
+      </div>
+      <p class="motion-status" role="status"></p>
+      ${MOTION_DEBUG ? `<div class="motion-debug"><span data-motion-stats>—</span><button class="quiet-button" type="button" data-motion-record>Ghi tọa độ</button></div>` : ""}
+    `;
+    stage.querySelector("[data-motion-record]")?.addEventListener("click", toggleMotionRecording);
+    return stage;
+  }
+
+  function onMotionHands(hands, info) {
+    const round = session?.current;
+    const stage = currentMotionStage();
+    if (!round || !stage) return;
+    const view = stage.querySelector(".motion-view");
+    const box = { width: view.clientWidth, height: view.clientHeight, aspect: info.aspect };
+    drawHands(stage, hands, box);
+    if (round.mode === "bubbles") hitBubbles(round, hands, box);
+    else if (round.mode === "daily" && session.type === "reach") reachWithHands(round, hands);
+    if (MOTION_DEBUG) updateMotionDebug(stage, hands);
+  }
+
+  function toBox(point, box) {
+    return window.VotwMotion.mapToBox(point, box.width, box.height, box.aspect);
+  }
+
+  function drawHands(stage, hands, box) {
+    const layer = stage.querySelector(".motion-hands");
+    if (!layer) return;
+    const M = window.VotwMotion;
+    const marks = [];
+    hands.forEach((hand) => {
+      const palm = toBox(M.palmCenter(hand), box);
+      marks.push(`<span class="hand-marker" style="transform: translate(${palm.x.toFixed(1)}px, ${palm.y.toFixed(1)}px)"></span>`);
+      const points = MOTION_DEBUG ? hand.points : M.handPointers(hand).slice(1);
+      points.forEach((point) => {
+        const at = toBox(point, box);
+        marks.push(`<span class="hand-tip" style="transform: translate(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px)"></span>`);
+      });
+    });
+    layer.innerHTML = marks.join("");
+  }
+
+  // --- "Chạm bong bóng" -------------------------------------------------
+
+  function setupBubblesRound() {
+    const high = preferences.supportLevel === "high";
+    session.current = {
+      mode: "bubbles",
+      target: (high ? 5 : 6) + session.roundDifficulty * 2,
+      visible: high ? 3 : 4,
+      popped: 0,
+      attempts: 0,
+      correct: 0,
+      hints: 0,
+      manualEase: 0,
+      bubbles: [],
+      nextId: 1,
+      locked: false,
+      frame: 0,
+      lastTime: 0
+    };
+    renderBubblesStage();
+  }
+
+  function renderBubblesStage() {
+    const round = session.current;
+    const stage = createMotionStage("bubbles");
+    const counter = document.createElement("div");
+    counter.className = "bubble-counter";
+    stage.appendChild(counter);
+    els.gameArea.replaceChildren(stage);
+    updateBubbleCounter(round);
+    const startCount = Math.min(round.visible, round.target);
+    for (let index = 0; index < startCount; index += 1) addBubble(round, true);
+    animateBubbles(round);
+  }
+
+  function updateBubbleCounter(round) {
+    const counter = els.gameArea.querySelector(".bubble-counter");
+    if (!counter) return;
+    counter.setAttribute("aria-label", `Đã chạm ${round.popped} trên ${round.target} bong bóng`);
+    counter.innerHTML = Array.from({ length: round.target }, (_, index) => `<span class="${index < round.popped ? "is-done" : ""}" aria-hidden="true"></span>`).join("");
+  }
+
+  function bubbleSize(width, height) {
+    return clamp(Math.min(width, height) * 0.24, 72, 150);
+  }
+
+  // A free horizontal position, away from bubbles at a similar height.
+  function freeBubbleX(round, y) {
+    let best = 0.5;
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      const x = 0.14 + Math.random() * 0.72;
+      best = x;
+      const crowded = round.bubbles.some((bubble) => !bubble.popping && Math.abs(bubble.y - y) < 0.3 && Math.abs(bubble.x - x) < 0.2);
+      if (!crowded) break;
+    }
+    return best;
+  }
+
+  function addBubble(round, initial = false) {
+    const layer = els.gameArea.querySelector(".bubble-layer");
+    if (!layer) return;
+    // Rising bubbles start below the view; with reduced motion they appear in place.
+    const y = preferences.reduceMotion || initial ? 0.3 + Math.random() * 0.5 : 1.15;
+    const bubble = { id: round.nextId, x: freeBubbleX(round, y), y, popping: false, el: null };
+    round.nextId += 1;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `bubble bubble--${(bubble.id % BUBBLE_COLORS) + 1}`;
+    button.setAttribute("aria-label", "Bong bóng");
+    button.addEventListener("click", () => popBubble(round, bubble));
+    bubble.el = button;
+    round.bubbles.push(bubble);
+    layer.appendChild(button);
+    placeBubble(bubble, layer.clientWidth, layer.clientHeight);
+  }
+
+  function placeBubble(bubble, width, height) {
+    const size = bubbleSize(width, height);
+    bubble.el.style.setProperty("--bubble-size", `${size}px`);
+    bubble.el.style.transform = `translate(${(bubble.x * width - size / 2).toFixed(1)}px, ${(bubble.y * height - size / 2).toFixed(1)}px)`;
+  }
+
+  function animateBubbles(round) {
+    const speed = preferences.pace === "gentle" ? 0.07 : 0.1; // view heights per second
+    const step = (now) => {
+      if (session?.current !== round) return;
+      round.frame = requestAnimationFrame(step);
+      const layer = els.gameArea.querySelector(".bubble-layer");
+      if (!layer) return;
+      const dt = round.lastTime ? Math.min(0.1, (now - round.lastTime) / 1000) : 0;
+      round.lastTime = now;
+      // Paused while a dialog is open, so bubbles do not move behind it.
+      const moving = !preferences.reduceMotion && !document.querySelector(".modal-backdrop:not([hidden])");
+      const width = layer.clientWidth;
+      const height = layer.clientHeight;
+      round.bubbles.forEach((bubble) => {
+        if (moving && !bubble.popping) {
+          bubble.y -= speed * dt;
+          // A bubble that floats away comes back from the bottom: nothing is "missed".
+          if (bubble.y < -0.15) {
+            bubble.y = 1.15;
+            bubble.x = freeBubbleX(round, bubble.y);
+          }
+        }
+        placeBubble(bubble, width, height);
+      });
+    };
+    round.frame = requestAnimationFrame(step);
+  }
+
+  function hitBubbles(round, hands, box) {
+    if (round.locked || !hands.length) return;
+    const M = window.VotwMotion;
+    const radius = bubbleSize(box.width, box.height) / 2 * 1.15;
+    const pointers = hands.flatMap((hand) => M.handPointers(hand).map((point) => toBox(point, box)));
+    round.bubbles.forEach((bubble) => {
+      if (bubble.popping) return;
+      const cx = bubble.x * box.width;
+      const cy = bubble.y * box.height;
+      if (pointers.some((point) => Math.hypot(point.x - cx, point.y - cy) <= radius)) popBubble(round, bubble);
+    });
+  }
+
+  function popBubble(round, bubble) {
+    if (round.locked || bubble.popping || session?.current !== round) return;
+    bubble.popping = true;
+    bubble.el.disabled = true;
+    bubble.el.classList.add("is-popping");
+    round.popped += 1;
+    round.correct += 1;
+    round.attempts += 1;
+    playSuccessTone();
+    updateBubbleCounter(round);
+    window.setTimeout(() => {
+      bubble.el.remove();
+      round.bubbles = round.bubbles.filter((item) => item !== bubble);
+      if (session?.current !== round || round.locked) return;
+      const onScreen = round.bubbles.filter((item) => !item.popping).length;
+      if (onScreen < Math.min(round.visible, round.target - round.popped)) addBubble(round);
+    }, 320);
+
+    if (round.popped >= round.target) {
+      round.locked = true;
+      showAnswerFeedback("correct", "Giỏi lắm!", "Con đã chạm hết bong bóng.");
+      announce("Con đã chạm hết bong bóng.");
+      window.setTimeout(finishRound, 1050);
+    }
+  }
+
+  // --- "Giơ tay chọn" ---------------------------------------------------
+
+  function renderReachRound() {
+    const round = session.current;
+    let wrap = els.gameArea.querySelector(".reach-wrap");
+    if (!wrap || wrap.reachRound !== round) {
+      wrap = document.createElement("div");
+      wrap.className = "daily-wrap reach-wrap";
+      wrap.reachRound = round;
+      wrap.innerHTML = `
+        <div class="daily-context">
+          <p class="eyebrow">${escapeHtml(round.routine.title)}</p>
+          <div class="daily-current" aria-label="Đang làm ${escapeHtml(round.current.label)}">
+            <span class="daily-pictogram-frame" aria-hidden="true">${dailyVisualMarkup(round.current)}</span>
+            <strong>${escapeHtml(round.current.label)}</strong>
+          </div>
+          <div class="daily-arrow" aria-hidden="true">↓</div>
+          <h2>Tiếp theo?</h2>
+        </div>
+        <div class="daily-choices reach-choices"></div>
+      `;
+      wrap.appendChild(createMotionStage("reach"));
+      els.gameArea.replaceChildren(wrap);
+    }
+    const choices = wrap.querySelector(".reach-choices");
+    choices.replaceChildren(...round.options.map((item, index) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = `daily-choice reach-choice${round.hintTarget === item.label ? " is-hint" : ""}`;
+      button.dataset.zone = index === 0 ? "left" : "right";
+      button.setAttribute("aria-label", item.label);
+      button.innerHTML = `<span class="dwell-ring" aria-hidden="true"></span><span class="daily-pictogram-frame" aria-hidden="true">${dailyVisualMarkup(item)}</span><strong>${escapeHtml(item.label)}</strong>`;
+      button.addEventListener("click", () => onDailyChoice(item));
+      return button;
+    }));
+  }
+
+  // The hand picks a side: left or right third of the (mirrored) camera view.
+  // The middle is neutral, and two hands on different sides choose nothing.
+  function reachZone(hands) {
+    const M = window.VotwMotion;
+    const zones = new Set(hands.map((hand) => {
+      const palm = M.palmCenter(hand);
+      return palm.x < 0.42 ? "left" : (palm.x > 0.58 ? "right" : null);
+    }).filter(Boolean));
+    return zones.size === 1 ? [...zones][0] : null;
+  }
+
+  function reachWithHands(round, hands) {
+    const buttons = [...els.gameArea.querySelectorAll(".reach-choice")];
+    if (round.locked) {
+      buttons.forEach((button) => { button.classList.remove("is-hand-over"); button.style.setProperty("--dwell", "0"); });
+      return;
+    }
+    round.dwell ||= window.VotwMotion.createDwell(preferences.pace === "gentle" ? 1200 : 1000);
+    const result = round.dwell.update(reachZone(hands), performance.now());
+    buttons.forEach((button) => {
+      const over = button.dataset.zone === result.zone && !button.disabled && !result.fired;
+      button.classList.toggle("is-hand-over", over);
+      button.style.setProperty("--dwell", over ? result.progress.toFixed(3) : "0");
+    });
+    if (result.fired) {
+      const button = buttons.find((item) => item.dataset.zone === result.zone);
+      if (button && !button.disabled) button.click();
+    }
+  }
+
+  // --- Debug: hand points, frame rate, coordinate recording ---------------
+
+  function updateMotionDebug(stage, hands) {
+    const stats = motionRun.controller?.stats() || { fps: 0, delegate: "" };
+    const label = stage.querySelector("[data-motion-stats]");
+    if (label) label.textContent = `${stats.fps} khung/giây · ${stats.delegate || "?"} · ${hands.length} tay`;
+    if (!motionRecording.frames) return;
+    const elapsed = performance.now() - motionRecording.startedAt;
+    motionRecording.frames.push({
+      t: Math.round(elapsed),
+      hands: hands.map((hand) => hand.points.map((point) => [roundNumber(point.x, 4), roundNumber(point.y, 4)]))
+    });
+    const button = stage.querySelector("[data-motion-record]");
+    if (button) button.textContent = `Dừng và tải (${Math.round(elapsed / 1000)} giây)`;
+    if (elapsed >= MOTION_RECORD_LIMIT_MS) stopMotionRecording(true);
+  }
+
+  function toggleMotionRecording() {
+    if (motionRecording.frames) {
+      stopMotionRecording(true);
+      return;
+    }
+    motionRecording.frames = [];
+    motionRecording.startedAt = performance.now();
+    showToast("Đang ghi tọa độ bàn tay (không ghi hình). Bấm lại để dừng và tải tệp.", "info");
+  }
+
+  function stopMotionRecording(save) {
+    const frames = motionRecording.frames;
+    motionRecording.frames = null;
+    const button = els.gameArea?.querySelector("[data-motion-record]");
+    if (button) button.textContent = "Ghi tọa độ";
+    if (!save || !frames?.length) return;
+    downloadJson({
+      schema: "votw-hand-landmarks",
+      version: 1,
+      recordedAt: new Date().toISOString(),
+      activity: session?.type || null,
+      privacyNotice: "Chỉ có tọa độ 21 điểm của bàn tay (0–1, đã lật như gương). Không có hình ảnh.",
+      fps: MOTION_FPS,
+      frames
+    }, `goc-nhin-hand-landmarks-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.json`);
+  }
+
+  // --- Download for offline use ---------------------------------------------
+
+  async function syncMotionDataWithPreference(wasOn) {
+    if (preferences.cameraGames && !wasOn) {
+      await downloadMotionData();
+    } else if (!preferences.cameraGames && wasOn) {
+      await removeMotionData();
+    }
+  }
+
+  async function checkMotionData() {
+    if (!("caches" in window)) {
+      motionData.state = "unsupported";
+      syncMotionDataStatus();
+      return motionData.state;
+    }
+    if (motionData.running) return motionData.state;
+    try {
+      const cache = await caches.open(MOTION_ASSETS.cacheName);
+      const found = await Promise.all(MOTION_ASSETS.files.map((file) => cache.match(file.path)));
+      motionData.state = found.every(Boolean) ? "ready" : "missing";
+    } catch {
+      motionData.state = "missing";
+    }
+    syncMotionDataStatus();
+    return motionData.state;
+  }
+
+  function downloadMotionData() {
+    if (motionData.running) return motionData.running;
+    if (!("caches" in window)) {
+      motionData.state = "unsupported";
+      syncMotionDataStatus();
+      return Promise.resolve(false);
+    }
+    motionData.running = (async () => {
+      const total = sum(MOTION_ASSETS.files.map((file) => file.bytes));
+      let loaded = 0;
+      motionData.state = "downloading";
+      motionData.progress = 0;
+      syncMotionDataStatus();
+      try {
+        const cache = await caches.open(MOTION_ASSETS.cacheName);
+        for (const file of MOTION_ASSETS.files) {
+          if (await cache.match(file.path)) {
+            loaded += file.bytes;
+            continue;
+          }
+          const response = await fetch(file.path, { cache: "no-store", headers: { "X-Motion-Download": "1" } });
+          if (!response.ok || !response.body) throw new Error(`download ${file.path}: ${response.status}`);
+          const reader = response.body.getReader();
+          const chunks = [];
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            chunks.push(value);
+            loaded += value.length;
+            motionData.progress = Math.min(0.99, loaded / total);
+            syncMotionDataStatus();
+          }
+          const type = response.headers.get("Content-Type") || "application/octet-stream";
+          await cache.put(file.path, new Response(new Blob(chunks, { type }), { headers: { "Content-Type": type } }));
+        }
+        // Files of an older MediaPipe version are no longer needed.
+        const keys = await caches.keys();
+        await Promise.all(keys
+          .filter((key) => key.startsWith(MOTION_ASSETS.cachePrefix) && key !== MOTION_ASSETS.cacheName)
+          .map((key) => caches.delete(key)));
+        motionData.state = "ready";
+        motionData.progress = 1;
+        showToast("Đã tải xong dữ liệu trò chơi camera.", "success");
+        return true;
+      } catch {
+        motionData.state = "error";
+        return false;
+      } finally {
+        motionData.running = null;
+        syncMotionDataStatus();
+      }
+    })();
+    return motionData.running;
+  }
+
+  async function removeMotionData() {
+    if (!("caches" in window)) return;
+    try {
+      const keys = await caches.keys();
+      await Promise.all(keys.filter((key) => key.startsWith(MOTION_ASSETS.cachePrefix)).map((key) => caches.delete(key)));
+    } catch { /* nothing stored */ }
+    motionData.state = "missing";
+    syncMotionDataStatus();
+  }
+
+  function syncMotionDataStatus() {
+    const status = document.getElementById("cameraDataStatus");
+    const button = document.getElementById("cameraDataRetryBtn");
+    const bar = document.getElementById("cameraDataProgress");
+    if (!status) return;
+    const sizeText = "khoảng 23 MB";
+    let text;
+    let action = "";
+    if (!preferences.cameraGames) {
+      text = `Đang tắt. Khi bật và lưu, app tải ${sizeText} dữ liệu nhận diện bàn tay để chơi được cả khi không có mạng.`;
+    } else if (motionData.state === "downloading") {
+      text = `Đang tải dữ liệu camera… ${Math.round(motionData.progress * 100)}%`;
+    } else if (motionData.state === "ready") {
+      text = "Đã tải dữ liệu camera. Trò chơi camera dùng được cả khi không có mạng.";
+    } else if (motionData.state === "error") {
+      text = "Tải dữ liệu camera chưa xong. Kiểm tra kết nối mạng rồi thử lại.";
+      action = "Thử lại";
+    } else if (motionData.state === "unsupported") {
+      text = "Trình duyệt này không lưu được dữ liệu để chơi khi không có mạng. Trò chơi camera vẫn chạy khi có mạng.";
+    } else if (motionData.state === "missing") {
+      text = `Chưa tải dữ liệu camera (${sizeText}).`;
+      action = "Tải về";
+    } else {
+      text = "Đang kiểm tra dữ liệu camera…";
+    }
+    status.textContent = text;
+    if (button) {
+      button.hidden = !action;
+      button.textContent = action || "Tải về";
+    }
+    if (bar) {
+      bar.hidden = !(preferences.cameraGames && motionData.state === "downloading");
+      bar.value = motionData.progress;
+    }
+  }
+
+  function initMotion() {
+    document.getElementById("cameraDataRetryBtn")?.addEventListener("click", () => downloadMotionData());
+    if (preferences.cameraGames) checkMotionData();
+    else syncMotionDataStatus();
+    window.addEventListener("pagehide", stopMotion);
+  }
+
+  // ---------------------------------------------------------------------
+  // A2 Layer 1: speak only with a Vietnamese voice.
+  // Setting utterance.lang alone lets many browsers fall back to the system
+  // voice (often English), which reads Vietnamese with English pronunciation.
+  // So the app picks a Vietnamese voice explicitly, and stays silent (text and
+  // pictures only) when the device has none.
+  // ---------------------------------------------------------------------
+  const VOICE_WAIT_MS = 2500;
+  const VOICE_SAMPLE_TEXT = "Xin chào. Hôm nay con muốn chơi gì?";
+  const speechState = {
+    supported: "speechSynthesis" in window && "SpeechSynthesisUtterance" in window,
+    // "loading" until the voice list is known, then "ready" or "none".
+    status: "loading",
+    vietnamese: [],
+    pending: null,
+    waitTimer: null
+  };
+
+  function isVietnameseVoice(voice) {
+    return /^vi(?:[-_]|$)/i.test(voice?.lang || "");
+  }
+
+  // Best first: exact vi-VN, then voices that work offline (local), then name.
+  function rankVietnameseVoices(voices) {
+    const score = (voice) => (/^vi[-_]vn$/i.test(voice.lang) ? 2 : 0) + (voice.localService ? 1 : 0);
+    return voices.filter(isVietnameseVoice).sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name));
+  }
+
+  function initSpeech() {
+    els.voiceSetting?.addEventListener("change", syncVoiceStatus);
+    document.getElementById("testVoiceBtn")?.addEventListener("click", testSelectedVoice);
+    if (!speechState.supported) {
+      setSpeechStatus("none");
+      return;
+    }
+    // Chrome loads the list asynchronously and announces it with
+    // "voiceschanged"; Safari and Firefox usually return it straight away.
+    window.speechSynthesis.addEventListener?.("voiceschanged", refreshVoices);
+    refreshVoices();
+    if (speechState.status === "loading") {
+      speechState.waitTimer = window.setTimeout(() => {
+        speechState.waitTimer = null;
+        if (speechState.status === "loading") refreshVoices({ final: true });
+      }, VOICE_WAIT_MS);
+    }
+  }
+
+  function refreshVoices({ final = false } = {}) {
+    let voices = [];
+    try { voices = window.speechSynthesis.getVoices() || []; } catch { voices = []; }
+    // An empty list may only mean "not loaded yet"; decide after the wait.
+    if (!voices.length && !final) return;
+    speechState.vietnamese = rankVietnameseVoices([...voices]);
+    if (speechState.waitTimer) { window.clearTimeout(speechState.waitTimer); speechState.waitTimer = null; }
+    setSpeechStatus(speechState.vietnamese.length ? "ready" : "none");
+    renderVoiceOptions();
+
+    const pending = speechState.pending;
+    speechState.pending = null;
+    if (pending && speechState.status === "ready") speakNow(pending, chosenVoice());
+  }
+
+  function setSpeechStatus(status) {
+    speechState.status = status;
+    // CSS hides the "Nghe" / "Đọc" buttons when nothing can be spoken.
+    document.documentElement.dataset.tts = status;
+    syncVoiceStatus();
+  }
+
+  function chosenVoice(voiceURI = preferences.voiceURI) {
+    const list = speechState.vietnamese;
+    return list.find((voice) => voiceURI && voice.voiceURI === voiceURI) || list[0] || null;
+  }
+
+  function voiceLabel(voice) {
+    return `${voice.name}${voice.localService ? "" : " (cần mạng)"}`;
+  }
+
+  // Keeps the current selection; a saved voice that is missing on this device
+  // (e.g. a backup from another device) stays selected so saving Settings
+  // does not silently replace it, and "auto" is used meanwhile.
+  function renderVoiceOptions(selected = els.voiceSetting?.value ?? preferences.voiceURI) {
+    const select = els.voiceSetting;
+    if (!select) return;
+    select.replaceChildren(new Option("Tự động", ""));
+    speechState.vietnamese.forEach((voice) => select.add(new Option(voiceLabel(voice), voice.voiceURI)));
+    if (selected && !speechState.vietnamese.some((voice) => voice.voiceURI === selected)) {
+      select.add(new Option("Giọng đã chọn trước (không có trên thiết bị này)", selected));
+    }
+    select.value = selected || "";
+    select.disabled = speechState.status !== "ready";
+    syncVoiceStatus();
+  }
+
+  function syncVoiceStatus() {
+    const status = document.getElementById("voiceStatus");
+    const help = document.getElementById("voiceInstallHelp");
+    const testButton = document.getElementById("testVoiceBtn");
+    if (help) help.hidden = !(speechState.supported && speechState.status === "none");
+    // Nothing to test without a Vietnamese voice: hide rather than grey out.
+    if (testButton) {
+      testButton.hidden = speechState.status === "none";
+      testButton.disabled = speechState.status !== "ready";
+    }
+    if (!status) return;
+    if (!speechState.supported) {
+      status.textContent = "Trình duyệt này không hỗ trợ đọc văn bản. App vẫn dùng được với chữ và hình.";
+    } else if (speechState.status === "loading") {
+      status.textContent = "Đang tìm giọng đọc tiếng Việt trên thiết bị…";
+    } else if (speechState.status === "none") {
+      status.textContent = "Thiết bị này chưa có giọng đọc tiếng Việt, nên app sẽ không đọc to (để tránh giọng nước ngoài đọc sai tiếng Việt). App vẫn dùng được với chữ và hình.";
+    } else {
+      const voice = chosenVoice(els.voiceSetting?.value ?? preferences.voiceURI);
+      status.textContent = voice ? `Đang dùng: ${voiceLabel(voice)}.` : "";
+    }
+  }
+
+  // Once per device: tell the adult why the app is silent and where to fix it.
+  function showVoiceNoticeOnce() {
+    if (speechState.status !== "none") return;
+    try {
+      if (localStorage.getItem(STORAGE_KEYS.voiceNotice)) return;
+      localStorage.setItem(STORAGE_KEYS.voiceNotice, "1");
+    } catch { /* private mode: show it anyway */ }
+    showToast("Thiết bị chưa có giọng đọc tiếng Việt nên app không đọc to. Xem cách cài trong Cài đặt → Giọng đọc.", "warning");
+  }
+
+  function testSelectedVoice() {
+    if (speechState.status !== "ready") {
+      showToast(speechState.status === "loading" ? "Đang tìm giọng đọc, thử lại sau giây lát." : "Thiết bị chưa có giọng đọc tiếng Việt.", "warning");
+      return;
+    }
+    speakNow(VOICE_SAMPLE_TEXT, chosenVoice(els.voiceSetting?.value || ""));
   }
 
   function speak(text, force = false) {
-    if (!force && !preferences.narration) return;
-    if (!("speechSynthesis" in window)) {
-      showToast("Thiết bị này không hỗ trợ đọc văn bản.", "warning");
+    if (!force && (!preferences.narration || session?.quiet)) return;
+    if (!text || !speechState.supported || speechState.status === "none") return;
+    if (speechState.status === "loading") {
+      // Said as soon as the voice list arrives (or dropped if no Vietnamese
+      // voice turns up); a newer sentence replaces an older waiting one.
+      speechState.pending = text;
       return;
     }
+    speakNow(text, chosenVoice());
+  }
+
+  function speakNow(text, voice) {
+    if (!voice) return;
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = "vi-VN";
+    utterance.voice = voice;
+    utterance.lang = voice.lang || "vi-VN";
     utterance.rate = preferences.pace === "gentle" ? 0.86 : 1;
     window.speechSynthesis.speak(utterance);
   }
 
   function playSuccessTone(sessionComplete = false) {
-    if (!preferences.sound) return;
+    if (!preferences.sound || session?.quiet) return;
     try {
       audioContext ||= new (window.AudioContext || window.webkitAudioContext)();
       const now = audioContext.currentTime;
@@ -3068,12 +4139,20 @@
       if (!pack || typeof pack !== "object") return null;
       const type = pack.type === "focus" ? "focus" : pack.type === "match" ? "match" : null;
       const title = String(pack.title || "").trim().slice(0, 48);
+      const usedIds = new Set();
       const items = Array.isArray(pack.items) ? pack.items.map((item, index) => {
         const image = sanitizeImageData(item?.image);
         const symbol = String(item?.symbol || "").slice(0, 8);
         const label = String(item?.label || `Mục ${index + 1}`).trim().slice(0, 36) || `Mục ${index + 1}`;
         if (!image && !symbol) return null;
-        return { id: String(item?.id || `item-${index}`), symbol: symbol || "▧", label, ...(image ? { image } : {}) };
+        // Item ids must be unique within a pack: the match game treats two
+        // items with the same id as a pair.
+        let id = String(item?.id || "").slice(0, 64);
+        if (!id || usedIds.has(id)) {
+          do { id = `item-${index}-${Math.random().toString(36).slice(2, 8)}`; } while (usedIds.has(id));
+        }
+        usedIds.add(id);
+        return { id, symbol: symbol || "▧", label, ...(image ? { image } : {}) };
       }).filter(Boolean).slice(0, 12) : [];
       if (!type || !title || items.length < 4) return null;
       const voiceData = sanitizeAudioData(pack.voiceData);
@@ -3141,7 +4220,7 @@
   }
 
   function openCommunicationBoard() {
-    lastFocusedBeforeModal = document.activeElement;
+    if (els.communicationModal.hidden) rememberFocus(els.communicationModal);
     if (els.communicationMoreGrid) els.communicationMoreGrid.hidden = true;
     if (els.communicationMoreBtn) {
       els.communicationMoreBtn.setAttribute("aria-expanded", "false");
@@ -3152,27 +4231,32 @@
     document.querySelector("[data-comm]")?.focus();
   }
 
-  function closeCommunicationBoard() {
+  function closeCommunicationBoard({ showPendingReminder = true } = {}) {
     els.communicationModal.hidden = true;
     scheduleScanRefresh();
-    if (lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === "function") lastFocusedBeforeModal.focus();
+    restoreFocus(els.communicationModal);
+    if (showPendingReminder) flushPendingBreakReminder();
   }
 
   function handleCommunicationChoice(choice) {
     const button = els.communicationModal.querySelector(`[data-comm="${choice}"]`);
     const voice = button?.dataset.voice || button?.textContent?.trim() || "";
     if (voice) speak(voice, true);
-    closeCommunicationBoard();
+    // A held break reminder is shown after the choice is handled, not before.
+    closeCommunicationBoard({ showPendingReminder: false });
 
     // AAC remains useful even when no game is running. Game actions are only
     // added while the play screen is actually active; communication never depends on a session.
     const gameIsActive = Boolean(session) && document.getElementById("playScreen").classList.contains("is-active");
-    if (!gameIsActive) return;
+    if (!gameIsActive) { breakReminderPending = false; return; }
     if (choice === "pause") openPause(false);
     else if (choice === "help") { if (session.current) requestHint(); }
-    else if (choice === "quiet") { preferences.sound = false; applyPreferences(); }
+    // "Yên hơn": quiet for the rest of this activity only. Saved settings are
+    // not touched; the next activity speaks normally again.
+    else if (choice === "quiet") { session.quiet = true; syncQuietChip(); }
     else if (choice === "explain") { speak(els.gameInstruction.textContent, true); }
     else if (choice === "finish") endActivityEarly();
+    flushPendingBreakReminder();
   }
 
   function scheduleScanRefresh() {
@@ -3239,7 +4323,7 @@
   function exportFullBackup() {
     const payload = {
       schema: "votw-full-backup",
-      schemaVersion: 3.1,
+      schemaVersion: DATA_SCHEMA_VERSION,
       exportedAt: new Date().toISOString(),
       app: "Góc nhìn quanh em",
       privacyNotice: "Tệp này có thể chứa tiến trình, cài đặt, ảnh và bản thu cục bộ do người lớn thêm.",
@@ -3260,6 +4344,11 @@
       if (file.size > 12 * 1024 * 1024) throw new Error("backup too large");
       const parsed = JSON.parse(await file.text());
       if (!parsed || parsed.schema !== "votw-full-backup") throw new Error("wrong schema");
+      if (Number(parsed.schemaVersion) > DATA_SCHEMA_VERSION) {
+        showToast("Tệp sao lưu này được tạo bởi phiên bản mới hơn của ứng dụng. Hãy cập nhật ứng dụng rồi thử lại.", "error");
+        return;
+      }
+      migrateBackup(parsed);
 
       const nextPreferences = normalizePreferences(parsed.preferences || {});
       const nextProgress = normalizeProgress(parsed.progress || {});
@@ -3306,6 +4395,14 @@
     }
   }
 
+  // Upgrades an older backup in place. Versions 2.9 and 3.1 need no changes
+  // beyond the normalize*() functions; future format changes go here, one
+  // step per version.
+  function migrateBackup(parsed) {
+    parsed.schemaVersion = DATA_SCHEMA_VERSION;
+    return parsed;
+  }
+
   function cancelPackEditSilently() {
     editingPackId = null;
     pendingPhotoItems = [];
@@ -3325,7 +4422,7 @@
     const payload = {
       exportedAt: new Date().toISOString(),
       app: "Góc nhìn quanh em",
-      schemaVersion: 2.9,
+      schemaVersion: DATA_SCHEMA_VERSION,
       note: "Dữ liệu mô tả hoạt động, thời lượng và hỗ trợ đã dùng; không phải đánh giá lâm sàng hoặc điểm năng lực.",
       preferences,
       progress
@@ -3364,16 +4461,20 @@
       reduceMotion: raw.reduceMotion !== false,
       sound: Boolean(raw.sound),
       narration: raw.narration !== false,
+      voiceURI: typeof raw.voiceURI === "string" ? raw.voiceURI.slice(0, 300) : "",
       textSize: ["1", "1.15", "1.3"].includes(String(raw.textSize)) ? String(raw.textSize) : DEFAULT_PREFERENCES.textSize,
       largeTargets: raw.largeTargets !== false,
       labels: Boolean(raw.labels),
       preschoolMode: raw.preschoolMode !== false,
+      adultLock: raw.adultLock !== false,
       supportLevel: ["high", "medium", "low"].includes(raw.supportLevel) ? raw.supportLevel : "high",
       stableDifficulty: raw.stableDifficulty !== false,
       errorlessSupport: raw.errorlessSupport !== false,
       showAdvancedActivities: Boolean(raw.showAdvancedActivities),
+      cameraGames: Boolean(raw.cameraGames),
       pace: ["gentle", "steady"].includes(raw.pace) ? raw.pace : "gentle",
       autoHint: raw.autoHint !== false,
+      // Allowed values must match the #breakSetting options in index.php.
       breakMinutes: [0, 3, 4, 5, 8].includes(Number(raw.breakMinutes)) ? Number(raw.breakMinutes) : DEFAULT_PREFERENCES.breakMinutes,
       switchScanning: Boolean(raw.switchScanning),
       scanSpeed: [0, 1200, 1800, 2500].includes(Number(raw.scanSpeed)) ? Number(raw.scanSpeed) : DEFAULT_PREFERENCES.scanSpeed
@@ -3385,7 +4486,7 @@
     return {
       ...base,
       ...value,
-      version: 2.9,
+      version: DATA_SCHEMA_VERSION,
       sessions: Array.isArray(value?.sessions)
         ? value.sessions.slice(-500).map((item) => ({
             ...item,
@@ -3402,7 +4503,9 @@
         sequence: { ...base.activities.sequence, ...(value?.activities?.sequence || {}) },
         pattern: { ...base.activities.pattern, ...(value?.activities?.pattern || {}) },
         classify: { ...base.activities.classify, ...(value?.activities?.classify || {}) },
-        daily: { ...base.activities.daily, ...(value?.activities?.daily || {}) }
+        daily: { ...base.activities.daily, ...(value?.activities?.daily || {}) },
+        bubbles: { ...base.activities.bubbles, ...(value?.activities?.bubbles || {}) },
+        reach: { ...base.activities.reach, ...(value?.activities?.reach || {}) }
       }
     };
   }
