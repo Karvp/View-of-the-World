@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased (3.3.2 — Vietnamese voice and camera games, in progress)
+## Unreleased (3.3.3 — Safety & Reliability)
+
+- Immediately stop microphone access when cancelling voice recording, leaving the content editor, opening a dialog, or backgrounding. Ignore late permission grants and stale recorder callbacks.
+- Journal multi-key full-backup restores and recover interrupted writes before loading saved data. Reject malformed or overly large imports before modifying persisted data.
+- Make custom content creation, editing, import and deletion commit to storage before updating in-memory state, with explicit quota-failure handling.
+
+## 3.3.2 — Release consistency and previous features
 
 - A6 (Phase 2a): two camera movement games, off by default. An adult turns them on in Settings → "Trò chơi dùng camera"; this downloads the hand-tracking files (~23 MB) for offline use, and turning the games off deletes them.
   - "Chạm bong bóng": large, slow bubbles over the mirrored camera image; the child pops them with a hand. No score, no time limit, nothing "missed".
