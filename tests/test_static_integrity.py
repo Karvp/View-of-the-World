@@ -1,3 +1,4 @@
+import hashlib
 import json
 import re
 import unittest
@@ -51,6 +52,17 @@ class ProductionStaticIntegrity(unittest.TestCase):
                 self.assertTrue(url.endswith("?v=<?= $appVersion ?>"), url)
         app = (ROOT / "app.js").read_text(encoding="utf-8")
         self.assertIn("script.src = `${src}?v=", app)
+
+
+    def test_precached_script_and_style_hashes(self):
+        worker = (ROOT / "sw.js").read_text(encoding="utf-8")
+        table = worker.split("const SHELL_SHA256 = {", 1)[1].split("};", 1)[0]
+        entries = re.findall(r'"\./([^"]+)": "([0-9a-f]{64})"', table)
+        self.assertGreaterEqual(len(entries), 10)
+        for path, expected in entries:
+            with self.subTest(path=path):
+                actual = hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
+                self.assertEqual(expected, actual, f"Regenerate SHA-256 for {path} in sw.js")
 
     def test_service_worker_version_matches_changelog(self):
         # B7: forgetting to bump VERSION in sw.js means users never get the

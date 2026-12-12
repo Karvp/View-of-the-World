@@ -11,12 +11,14 @@
 //     which release's script runs;
 //   - slow=page delays index.php, slow=code delays .js/.css (not sw.js) by
 //     SLOW_MS, longer than the service worker's network timeout;
+//   - stale=app.js serves a previous build with HTTP 200.
 //   - fail=<path> answers 503 for that file (e.g. an update interrupted
 //     while the new service worker downloads its files).
 // The release version also changes whenever a script, style or index.php
 // changes, so a phone testing via this server gets every edit as an update
 // (in production, VERSION is bumped for every release).
 
+const crypto = require("node:crypto");
 const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -49,6 +51,7 @@ const PERMISSIONS_POLICY = "camera=(self), microphone=(self), geolocation=()";
 let build = "v1";
 let slow = "";
 let fail = "";
+let stale = "";
 const SLOW_MS = 6000;
 
 const CODE_FILES = () => [
@@ -71,6 +74,10 @@ function releaseVersion() {
   return `${source.match(/const VERSION = "([^"]+)";/)[1]}-${build}-${editStamp()}`;
 }
 
+function appJsForBuild(label) {
+  return fs.readFileSync(path.join(ROOT, "app.js"), "utf8") + "\nwindow.__testBuild = " + JSON.stringify(label) + ";\n";
+}
+
 function renderIndex() {
   const source = fs.readFileSync(path.join(ROOT, "index.php"), "utf8");
   const html = source.replace(/^<\?php[\s\S]*?\?>\s*/, "").replaceAll("<?= $appVersion ?>", releaseVersion());
@@ -89,6 +96,7 @@ const server = http.createServer((req, res) => {
     build = url.searchParams.get("v") || build;
     slow = url.searchParams.get("slow") || "";
     fail = url.searchParams.get("fail") || "";
+    stale = url.searchParams.get("stale") || "";
     res.writeHead(200, { "Content-Type": "text/plain", "Cache-Control": "no-store" });
     res.end(build);
     return;
@@ -108,8 +116,10 @@ const server = http.createServer((req, res) => {
   // sw.js carries the release version and build marker too, so a new
   // "deployment" also looks like a new service worker version to the browser.
   if (url.pathname === "/sw.js") {
+    const expected = crypto.createHash("sha256").update(appJsForBuild(build)).digest("hex");
     const source = fs.readFileSync(path.join(ROOT, "sw.js"), "utf8")
-      .replace(/const VERSION = "[^"]+";/, `const VERSION = "${releaseVersion()}";`);
+      .replace(/const VERSION = "[^"]+";/, `const VERSION = "${releaseVersion()}";`)
+      .replace(/("\.\/app\.js": ")[0-9a-f]{64}(")/, (_whole, before, after) => before + expected + after);
     res.writeHead(200, { "Content-Type": TYPES[".js"], "Cache-Control": "no-cache" });
     res.end(`${source}\n// test-build: ${build}\n`);
     return;
@@ -135,7 +145,7 @@ const server = http.createServer((req, res) => {
       "Cache-Control": "no-cache"
     });
     if (url.pathname === "/app.js") {
-      res.end(`${fs.readFileSync(filePath, "utf8")}\nwindow.__testBuild = ${JSON.stringify(build)};\n`);
+      res.end(appJsForBuild(stale === "app.js" ? "v1" : build));
     } else {
       fs.createReadStream(filePath).pipe(res);
     }

@@ -411,6 +411,25 @@ test.describe("B7 service worker updates", { tag: "@sw" }, () => {
     await context.setOffline(false);
   });
 
+
+  test("stale JS returning HTTP 200 cannot enter the new release cache", async ({ page, context }) => {
+    test.setTimeout(60_000);
+    await openControlledPage(page);
+    await page.request.get("/__test__/build?v=v2&stale=app.js");
+    await page.reload();
+    await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration()).update().catch(() => {}); });
+    await expect.poll(() => page.evaluate(async () => {
+      const registration = await navigator.serviceWorker.getRegistration();
+      return !registration.installing && !registration.waiting;
+    })).toBe(true);
+    await context.setOffline(true);
+    await page.reload();
+    await expect(page.locator('meta[name="test-build"]')).toHaveAttribute("content", "v1");
+    await expect.poll(() => page.evaluate(() => window.__testBuild)).toBe("v1");
+    await expect(page.locator("#homeTitle")).toBeVisible();
+    await context.setOffline(false);
+  });
+
   test("guard: the app still opens offline", async ({ page, context }) => {
     await openControlledPage(page);
     await context.setOffline(true);

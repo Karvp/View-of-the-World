@@ -27,10 +27,11 @@
    * signal (AbortSignal): aborting turns the camera off at once, also while
    * it is still opening or while video.play() is pending; openCamera then
    * rejects with code "cancelled".
+   * onStreamStart fires when the track is attached, even if play() is pending.
    * The video is only cleared if it still shows this call's stream, so an
    * older call can never blank a newer one's preview (quick pause/resume).
    */
-  M.openCamera = async function openCamera(video, { signal } = {}) {
+  M.openCamera = async function openCamera(video, { signal, onStreamStart } = {}) {
     if (!navigator.mediaDevices?.getUserMedia) {
       throw Object.assign(new Error("camera: unsupported"), { code: "unsupported" });
     }
@@ -71,6 +72,8 @@
     video.setAttribute("playsinline", "");
     video.srcObject = stream;
     try {
+      // MediaStream is live before video.play() resolves.
+      onStreamStart?.();
       await video.play();
     } catch (error) {
       stop();

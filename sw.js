@@ -1,6 +1,6 @@
 // Bump VERSION with every release. CI checks that it matches the newest
 // version heading in CHANGELOG.md (tests/test_static_integrity.py).
-const VERSION = "3.3.0";
+const VERSION = "3.3.1";
 const CACHE_NAME = `votw-${VERSION}`;
 // Images and other media (not tied to a release).
 const MEDIA_CACHE = "votw-media";
@@ -34,6 +34,21 @@ const APP_SHELL = [
   "./assets/icon.svg"
 ];
 
+// Pin the exact bytes of every release-bound script and stylesheet.
+// A stale asset returning HTTP 200 must not enter a new release cache.
+const SHELL_SHA256 = {
+  "./style.css": "c0df757568e42ded0f73bb749d8367bbc081047993b063751f6c68daa0b39eb0",
+  "./design-system.css": "322755a7ae9c6acc2a9adabbb99db59f9760e1e391e833bae63ba114a6959de6",
+  "./ui-polish.css": "302588f2189cafd35b00e3401addfcaa450d705413aac97026a98340cbbba719",
+  "./dialog-system.css": "738f89d1273bf0faa43579526453a66f8453df5322ba345cb05c881aa86f67db",
+  "./qa-polish.css": "51479fa0f2f6eabb40c6998e7676ce77ba9c91d1333d47728deaf9f0c1c245c2",
+  "./motion.css": "59dd43eee1912150bacf6a320d2f9ecc72d3dac317daed4a0405840483af8fc4",
+  "./app.js": "cffa255c3ba5316a43a0d6e16d78d560adb63819159deac4853eb44785e2b50f",
+  "./motion/camera.js": "c4b75e093fc514c1484c6d90c4ba9f2f97cbecc17031ae7f3faefc2b5efd245d",
+  "./motion/hand-tracker.js": "654e4d91af70ae957bc07abc347270b9b333a8dfc1201e7a2050b02808273d6e",
+  "./motion/motion-input.js": "72f035c80c380364b14ddcfaa45e4b4b7d0bba590e95f6e8cdf35d25d42464fe",
+};
+
 // Each release has one complete cache (CACHE_NAME) with the page and every
 // script and style of that release. It is filled once, at install, and only
 // if every file arrived and the page reports this release (X-App-Version);
@@ -49,8 +64,17 @@ self.addEventListener("install", (event) => {
       const response = await fetch(request);
       if (!response.ok) throw new Error(`install: ${path} ${response.status}`);
       const release = response.headers.get("X-App-Version");
-      // Deploy still in progress (old page, new worker): try again later.
-      if (release && release !== VERSION) throw new Error(`install: ${path} is release ${release}`);
+      // The HTML must identify this release. Static JS/CSS usually do not
+      // have X-App-Version, so check their content hashes instead.
+      if (path === "./index.php" && release !== VERSION) throw new Error("install: wrong page release");
+      if (release && release !== VERSION) throw new Error("install: release mismatch");
+      const expected = SHELL_SHA256[path];
+      if (expected) {
+        const bytes = await response.clone().arrayBuffer();
+        const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+        const actual = Array.from(hash, b => b.toString(16).padStart(2, "0")).join("");
+        if (actual !== expected) throw new Error("install: stale or unexpected asset: " + path);
+      }
       return [request, response];
     }));
     const cache = await caches.open(CACHE_NAME);

@@ -142,6 +142,21 @@ test.describe("A6 privacy: stopping while the camera is still opening", () => {
   const pause = (page) => page.locator("#pauseBtn").click();
   const resume = (page) => page.locator("#resumeBtn").click();
 
+
+  test("shows the camera badge before video.play() resolves", async ({ page }) => {
+    await page.evaluate(() => { window.__device.holdPlay = true; });
+    await startMotionGame(page, "bubbles");
+    await expect.poll(() => page.evaluate(() => window.__device.plays.length)).toBe(1);
+    expect(await liveStreams(page)).toBe(1);
+    await expect(page.locator(".motion-stage")).toHaveAttribute("data-motion-state", "camera");
+    await expect(page.locator(".motion-badge")).toBeVisible();
+    await expect(page.locator(".motion-video")).toHaveCSS("opacity", "0.55");
+    await pause(page);
+    await expect.poll(() => liveStreams(page)).toBe(0);
+    await page.evaluate(() => window.__device.finishPlay(0));
+    await expect(page.locator(".motion-badge")).toBeHidden();
+  });
+
   test("pausing while video.play() is pending turns the camera off at once", async ({ page }) => {
     await page.evaluate(() => { window.__device.holdPlay = true; });
     await startMotionGame(page, "bubbles");

@@ -98,6 +98,7 @@
   M.startTracking = function startTracking({ video, paths, fps = 15, onHands, onState }) {
     let stopped = false;
     let camera = null;
+    let cameraReported = false;
     let frame = 0;
     let lastRun = 0;
     let interval = 1000 / fps;
@@ -154,12 +155,18 @@
       // Each is handled as soon as it is ready, so stop() turns the camera
       // off at once even while the model is still loading, and a failed
       // model load does not keep the camera on.
-      const cameraOpened = M.openCamera(video, { signal: opening.signal }).then((openedCamera) => {
+      const cameraOpened = M.openCamera(video, {
+        signal: opening.signal,
+        onStreamStart: () => {
+          if (!stopped) { cameraReported = true; onState?.("camera"); }
+        }
+      }).then((openedCamera) => {
         if (stopped) {
           openedCamera.stop();
         } else {
           camera = openedCamera;
-          if (!tracker) onState?.("camera");
+          // Also support camera adapters that do not report early startup.
+          if (!cameraReported && !tracker) { cameraReported = true; onState?.("camera"); }
         }
         return openedCamera;
       });
