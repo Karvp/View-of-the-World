@@ -12,9 +12,13 @@ async function prepare(page, screen = "packs") {
 function blockedStorage(page) {
   return page.evaluate(() => {
     window.__blockSave = true;
+    window.__blockedWrites = 0;
     const original = Storage.prototype.setItem;
     Storage.prototype.setItem = function (k, v) {
-      if (window.__blockSave && k === "votw.content-packs.v1") throw new DOMException("Full", "QuotaExceededError");
+      if (window.__blockSave && k === "votw.content-packs.v1") {
+        window.__blockedWrites++;
+        throw new DOMException("Full", "QuotaExceededError");
+      }
       return original.call(this, k, v);
     };
   });
@@ -60,12 +64,17 @@ test.describe("Safety phase 1 — additional storage guards", () => {
     await blockedStorage(page);
     await page.locator('[data-delete-pack="pack-probe"]').click();
     await page.locator("#appDialogConfirmBtn").click();
+    // Web Locks serialize the write asynchronously; wait for the injected
+    // storage failure instead of racing the browser's next event-loop turn.
+    await expect.poll(() => page.evaluate(() => window.__blockedWrites)).toBe(1);
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem("votw.content-packs.v1")).length)).toBe(1);
     await expect(page.locator('[data-delete-pack="pack-probe"]')).toBeVisible();
     await page.evaluate(() => { window.__blockSave = false; });
     await page.locator('[data-delete-pack="pack-probe"]').click();
     await page.locator("#appDialogConfirmBtn").click();
-    expect(await page.evaluate(() => JSON.parse(localStorage.getItem("votw.content-packs.v1")).length)).toBe(0);
+    await expect.poll(() => page.evaluate(
+      () => JSON.parse(localStorage.getItem("votw.content-packs.v1")).length
+    )).toBe(0);
   });
   test("oversized imported JSON cannot alter saved packs", async ({ page }) => {
     await prepare(page);
